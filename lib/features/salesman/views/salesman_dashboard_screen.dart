@@ -1027,16 +1027,28 @@ class SalesmanDashboardScreen extends ConsumerWidget {
                           ),
                         ),
                       ] else ...[
-                        Text(
-                          Formatters.currency(customer.currentBalance),
-                          style: AppTextStyles.caption.copyWith(
-                            color: customer.currentBalance > 0
-                                ? AppColors.danger
-                                : Colors.grey,
-                            fontFamily: 'KJino',
+                        if (customer.currentBalance != 0) ...[
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'قەرز : ',
+                                style: AppTextStyles.caption.copyWith(
+                                  color: AppColors.danger,
+                                  fontFamily: 'KJino',
+                                ),
+                              ),
+                              Text(
+                                Formatters.currency(customer.currentBalance),
+                                style: AppTextStyles.caption.copyWith(
+                                  color: AppColors.danger,
+                                  fontFamily: 'KJino',
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                        const SizedBox(height: 4),
+                          const SizedBox(height: 4),
+                        ],
                         Text(
                           isVisited ? 'سەردانکراوە' : 'سەردان نەکراوە',
                           style: AppTextStyles.caption.copyWith(
