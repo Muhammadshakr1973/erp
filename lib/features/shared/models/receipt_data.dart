@@ -142,7 +142,7 @@ class ReceiptData {
 
               String qtyDisplay;
               if (upc > 1 && unitName != 'دانە') {
-                qtyDisplay = '$qtyStr $unitName (1 $unitName = $upc دانە)';
+                qtyDisplay = '$qtyStr*$upc دانە';
               } else {
                 qtyDisplay = '$qtyStr $unitName';
               }
