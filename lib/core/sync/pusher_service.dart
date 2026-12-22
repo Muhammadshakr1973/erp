@@ -29,6 +29,8 @@ class PusherService {
   String? _serverConfigBaseUrl;
   Future<void>? _fetchFuture;
   Future<void>? _initFuture;
+  final Dio _http = Dio();
+  Future<void> _authQueue = Future.value();
 
   // Pure-Dart WebSocket transport state (Linux/Windows/macOS/Web & fallback)
   PusherWsTransport? _wsTransport;
@@ -122,7 +124,7 @@ class PusherService {
       }
 
       final requestBaseUrl = ApiClient.baseUrl;
-      final response = await Dio().get(
+      final response = await _http.get(
         '$requestBaseUrl/broadcasting/config',
         options: Options(
           headers: {
@@ -160,45 +162,75 @@ class PusherService {
   Future<Map<String, dynamic>?> _authorizeChannel(
     String channelName,
     String socketId,
-  ) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('auth_token');
-      if (token == null || token.isEmpty) {
-        debugPrint("Pusher Authorizer: Failed - auth_token is null");
-        return {'error': 'No auth token found'};
+  ) {
+    final completer = Completer<Map<String, dynamic>?>();
+    _authQueue = _authQueue.then((_) async {
+      try {
+        completer.complete(
+          await _performAuthorizeChannel(channelName, socketId),
+        );
+      } catch (e) {
+        completer.complete({'error': e.toString()});
       }
+    });
+    return completer.future;
+  }
 
-      final response = await Dio().post(
-        '${ApiClient.baseUrl}/broadcasting/auth',
-        data: {
-          'socket_id': socketId,
-          'channel_name': channelName,
-        },
-        options: Options(
-          headers: {
-            'Accept': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-          connectTimeout: const Duration(seconds: 10),
-          receiveTimeout: const Duration(seconds: 10),
-          sendTimeout: const Duration(seconds: 10),
-        ),
-      );
-      if (response.data is Map) {
-        return Map<String, dynamic>.from(response.data as Map);
-      }
-      if (response.data is String) {
-        final decoded = jsonDecode(response.data as String);
-        if (decoded is Map) {
-          return Map<String, dynamic>.from(decoded);
+  Future<Map<String, dynamic>?> _performAuthorizeChannel(
+    String channelName,
+    String socketId,
+  ) async {
+    for (int attempt = 0; attempt < 2; attempt++) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final token = prefs.getString('auth_token');
+        if (token == null || token.isEmpty) {
+          debugPrint("Pusher Authorizer: Failed - auth_token is null");
+          return {'error': 'No auth token found'};
         }
+
+        final response = await _http.post(
+          '${ApiClient.baseUrl}/broadcasting/auth',
+          data: {
+            'socket_id': socketId,
+            'channel_name': channelName,
+          },
+          options: Options(
+            headers: {
+              'Accept': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            connectTimeout: const Duration(seconds: 10),
+            receiveTimeout: const Duration(seconds: 10),
+            sendTimeout: const Duration(seconds: 10),
+          ),
+        );
+        if (response.data is Map) {
+          return Map<String, dynamic>.from(response.data as Map);
+        }
+        if (response.data is String) {
+          final decoded = jsonDecode(response.data as String);
+          if (decoded is Map) {
+            return Map<String, dynamic>.from(decoded);
+          }
+        }
+        return {'error': 'Invalid auth response'};
+      } on DioException catch (e) {
+        final code = e.response?.statusCode;
+        final isTransient =
+            code == 500 || code == 502 || code == 503 || code == 504;
+        if (attempt == 0 && isTransient) {
+          await Future.delayed(const Duration(milliseconds: 700));
+          continue;
+        }
+        debugPrint("Pusher Authorizer Request Error: $e");
+        return {'error': e.toString()};
+      } catch (e) {
+        debugPrint("Pusher Authorizer Request Error: $e");
+        return {'error': e.toString()};
       }
-      return {'error': 'Invalid auth response'};
-    } catch (e) {
-      debugPrint("Pusher Authorizer Request Error: $e");
-      return {'error': e.toString()};
     }
+    return {'error': 'Authorization failed'};
   }
 
   void _decodeAndDispatchPayload(String? channelName, dynamic rawData) {
@@ -340,7 +372,10 @@ class PusherService {
         .toList();
     if (activeChannels.isEmpty) return;
 
-    await Future.wait(activeChannels.map(_ensureChannelSubscribedNatively));
+    for (final channelName in activeChannels) {
+      if (!_isInitialized || !_isConnected) return;
+      await _ensureChannelSubscribedNatively(channelName);
+    }
   }
 
   Future<void> init() {

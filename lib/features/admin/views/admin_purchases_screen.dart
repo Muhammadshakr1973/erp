@@ -4702,9 +4702,24 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: constraints.maxHeight),
               child: Center(
-                child: Text(
-                  'شکست لە هێنانی زانیارییەکان: $error',
-                  style: const TextStyle(color: AppColors.danger),
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'شکست لە هێنانی زانیارییەکان: ${Formatters.cleanError(error)}',
+                        style: const TextStyle(color: AppColors.danger),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      TextButton.icon(
+                        onPressed: () => ref.invalidate(suppliersListProvider),
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('دووبارە هەوڵبدەرەوە'),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

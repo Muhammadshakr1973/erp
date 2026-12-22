@@ -25,6 +25,8 @@ class AdminMainScreen extends ConsumerStatefulWidget {
 }
 
 class _AdminMainScreenState extends ConsumerState<AdminMainScreen> {
+  final Set<int> _visitedIndices = {0};
+
   static const List<Widget> _baseScreens = [
     AdminDashboardScreen(),
     AdminPurchasesScreen(),
@@ -81,6 +83,7 @@ class _AdminMainScreenState extends ConsumerState<AdminMainScreen> {
 
     final rawIndex = ref.watch(adminTabIndexProvider);
     final currentIndex = rawIndex >= screens.length ? 0 : rawIndex;
+    _visitedIndices.add(currentIndex);
 
     return ResponsiveShell(
       currentIndex: currentIndex,
@@ -92,6 +95,10 @@ class _AdminMainScreenState extends ConsumerState<AdminMainScreen> {
         index: currentIndex,
         children: List.generate(screens.length, (index) {
           final isSelected = index == currentIndex;
+          final isVisited = _visitedIndices.contains(index);
+          if (!isVisited) {
+            return const SizedBox.shrink();
+          }
           return Visibility(
             visible: isSelected,
             maintainState: true,

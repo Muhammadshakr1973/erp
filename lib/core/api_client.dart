@@ -71,19 +71,31 @@ class ApiClient {
             await prefs.remove('current_user');
           }
 
-          // Retry logic for GET request timeouts (safe, idempotent, prevents startup timeouts)
-          if (e.requestOptions.method.toUpperCase() == 'GET' &&
-              (e.type == DioExceptionType.connectionTimeout ||
-                  e.type == DioExceptionType.receiveTimeout ||
-                  e.type == DioExceptionType.sendTimeout)) {
+          // Retry logic for safe, idempotent GET requests on timeouts or transient DB/server errors
+          final isGet = e.requestOptions.method.toUpperCase() == 'GET';
+          final statusCode = e.response?.statusCode;
+          final isTimeout = e.type == DioExceptionType.connectionTimeout ||
+              e.type == DioExceptionType.receiveTimeout ||
+              e.type == DioExceptionType.sendTimeout;
+          final isConnectionDrop = e.type == DioExceptionType.connectionError;
+          final isTransientServer = statusCode == 502 ||
+              statusCode == 503 ||
+              statusCode == 504 ||
+              (statusCode == 500 && _isTransientDbErrorData(e.response?.data));
+
+          if (isGet && (isTimeout || isConnectionDrop || isTransientServer)) {
             final extra = Map<String, dynamic>.from(e.requestOptions.extra);
-            final retryCount = extra['retry_count'] ?? 0;
-            if (retryCount < 2) {
+            final retryCount = (extra['retry_count'] as int?) ?? 0;
+            if (retryCount < 3) {
               extra['retry_count'] = retryCount + 1;
               e.requestOptions.extra = extra;
 
-              // Wait 2 seconds before retrying to let the server wake up
-              await Future.delayed(const Duration(seconds: 2));
+              // Staggered backoff so concurrent retries do not hit the database simultaneously
+              final jitterMs =
+                  (e.requestOptions.path.hashCode.abs() + retryCount * 137) %
+                  400;
+              final delayMs = (600 * (retryCount + 1)) + jitterMs;
+              await Future.delayed(Duration(milliseconds: delayMs));
               try {
                 final response = await _dio.fetch(e.requestOptions);
                 return handler.resolve(response);
@@ -106,6 +118,42 @@ class ApiClient {
 
   Dio get client => _dio;
 
+  bool _isTransientDbErrorData(dynamic data) {
+    final text = data?.toString().toLowerCase() ?? '';
+    if (text.isEmpty) return false;
+    return text.contains('sqlstate[hy000]') ||
+        text.contains('[2002]') ||
+        text.contains('[2006]') ||
+        text.contains('[1040]') ||
+        text.contains('[1203]') ||
+        text.contains('[1226]') ||
+        text.contains('operation not permitted') ||
+        text.contains('too many connections') ||
+        text.contains('max_user_connections') ||
+        text.contains('server has gone away') ||
+        text.contains('connection refused') ||
+        text.contains('lost connection') ||
+        text.contains('database_unavailable');
+  }
+
+  String _sanitizeMessage(String msg) {
+    final lower = msg.toLowerCase();
+    if (lower.contains('sqlstate[') ||
+        lower.contains('connection: mysql') ||
+        lower.contains('personal_access_tokens') ||
+        lower.contains('database_unavailable') ||
+        lower.contains('operation not permitted')) {
+      return 'سێرڤەر لە ئێستادا سەرقاڵە یان پەیوەندی بە بنکەی دراوەوە پچڕاوە. تکایە دووبارە هەوڵبدەرەوە.';
+    }
+    if (lower.contains('phone') &&
+        (lower.contains('taken') ||
+            lower.contains('unique') ||
+            lower.contains('already'))) {
+      return 'ئەم ژمارەی مۆبایلە پێشتر بەکارهاتووە';
+    }
+    return msg;
+  }
+
   // Helper to extract error message from response data directly
   String extractErrorMessage(
     dynamic data, {
@@ -117,38 +165,17 @@ class ApiClient {
         if (errors.isNotEmpty) {
           final firstError = errors.values.first;
           if (firstError is List && firstError.isNotEmpty) {
-            final str = firstError.first.toString();
-            if (str.toLowerCase().contains('phone') &&
-                (str.toLowerCase().contains('taken') ||
-                    str.toLowerCase().contains('unique') ||
-                    str.toLowerCase().contains('already'))) {
-              return 'ئەم ژمارەی مۆبایلە پێشتر بەکارهاتووە';
-            }
-            return str;
+            return _sanitizeMessage(firstError.first.toString());
           } else if (firstError != null) {
-            final str = firstError.toString();
-            if (str.toLowerCase().contains('phone') &&
-                (str.toLowerCase().contains('taken') ||
-                    str.toLowerCase().contains('unique') ||
-                    str.toLowerCase().contains('already'))) {
-              return 'ئەم ژمارەی مۆبایلە پێشتر بەکارهاتووە';
-            }
-            return str;
+            return _sanitizeMessage(firstError.toString());
           }
         }
       }
       if (data['message'] != null && data['message'].toString().isNotEmpty) {
-        final msg = data['message'].toString();
-        if (msg.toLowerCase().contains('phone') &&
-            (msg.toLowerCase().contains('taken') ||
-                msg.toLowerCase().contains('unique') ||
-                msg.toLowerCase().contains('already'))) {
-          return 'ئەم ژمارەی مۆبایلە پێشتر بەکارهاتووە';
-        }
-        return msg;
+        return _sanitizeMessage(data['message'].toString());
       }
     }
-    return defaultMsg;
+    return _sanitizeMessage(defaultMsg);
   }
 
   // Error parser helper

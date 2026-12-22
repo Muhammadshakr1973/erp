@@ -43,4 +43,48 @@ return Application::configure(basePath: dirname(__DIR__))
                 ]
             ], 409);
         });
+
+        $exceptions->render(function (\Throwable $e, Request $request) {
+            if (!($request->is('api/*') || $request->expectsJson())) {
+                return null;
+            }
+
+            $isDbException =
+                $e instanceof \Illuminate\Database\QueryException ||
+                $e instanceof \PDOException ||
+                $e->getPrevious() instanceof \PDOException;
+
+            if (!$isDbException) {
+                return null;
+            }
+
+            $msg = strtolower($e->getMessage() . ' ' . ($e->getPrevious()?->getMessage() ?? ''));
+            $isTransientConnectionError =
+                str_contains($msg, '[2002]') ||
+                str_contains($msg, '[2006]') ||
+                str_contains($msg, '[1040]') ||
+                str_contains($msg, '[1203]') ||
+                str_contains($msg, '[1226]') ||
+                str_contains($msg, 'operation not permitted') ||
+                str_contains($msg, 'too many connections') ||
+                str_contains($msg, 'max_user_connections') ||
+                str_contains($msg, 'server has gone away') ||
+                str_contains($msg, 'connection refused') ||
+                str_contains($msg, 'lost connection') ||
+                str_contains($msg, 'no such file or directory');
+
+            if (!$isTransientConnectionError) {
+                return null;
+            }
+
+            \Illuminate\Support\Facades\Log::error('Database connection error on API request', [
+                'path' => $request->path(),
+                'message' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'message' => 'سێرڤەر لە ئێستادا سەرقاڵە یان پەیوەندی بە بنکەی دراوەوە پچڕاوە. تکایە دووبارە هەوڵبدەرەوە.',
+                'error' => 'DATABASE_UNAVAILABLE',
+            ], 503);
+        });
     })->create();

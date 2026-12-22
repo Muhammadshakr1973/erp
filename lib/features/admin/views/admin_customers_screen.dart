@@ -263,7 +263,7 @@ class _AdminCustomersScreenState extends ConsumerState<AdminCustomersScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '$error',
+                          Formatters.cleanError(error),
                           style: AppTextStyles.caption.copyWith(
                             color: theme.colorScheme.error,
                           ),

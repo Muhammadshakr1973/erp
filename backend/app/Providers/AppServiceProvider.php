@@ -20,6 +20,11 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         try {
+            $cache = \Illuminate\Support\Facades\Cache::store('file');
+            if ($cache->get('walkin_customer_zero_ready') === true) {
+                return;
+            }
+
             if (\Illuminate\Support\Facades\Schema::hasTable('customers')) {
                 $exists = \Illuminate\Support\Facades\DB::table('customers')->where('id', 0)->exists();
                 if (!$exists) {
@@ -51,9 +56,11 @@ class AppServiceProvider extends ServiceProvider
                         'updated_at' => now(),
                     ]);
                 }
+
+                $cache->forever('walkin_customer_zero_ready', true);
             }
         } catch (\Throwable $e) {
-            // Silence failure if DB tables aren't fully migrated yet
+            // Silence failure if DB tables aren't fully migrated yet or file cache is unavailable
         }
     }
 }
