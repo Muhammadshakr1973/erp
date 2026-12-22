@@ -68,7 +68,9 @@ class SalesOrderService
             }
         }
 
-        $order = DB::transaction(function () use ($data, $user) {
+        $order = WarehouseStock::deferBroadcasts(function () use ($data, $user) {
+            return AuditService::deferBroadcasts(function () use ($data, $user) {
+                return DB::transaction(function () use ($data, $user) {
             // ٢. قفڵکردنی ڕیزی کڕیار بۆ ڕێگری لە گۆڕانکاری هاوکات
             $customer = $this->getCustomerForOrder($data['customer_id']);
 
@@ -154,8 +156,9 @@ class SalesOrderService
                 ->sort()
                 ->values();
 
+            $productsById = $this->loadProductsOrFail($sortedProductIds->all());
             foreach ($sortedProductIds as $pid) {
-                $product = Product::findOrFail($pid);
+                $product = $productsById[$pid];
                 if ($product->is_parent) {
                     throw ValidationException::withMessages([
                         'items' => "کاڵای '{$product->name}' کاڵایەکی سەرەکی فرە-جۆرە؛ تکایە یەکێک لە جۆرەکانی هەڵبژێرە."
@@ -166,12 +169,12 @@ class SalesOrderService
                         'items' => "کاڵای '{$product->name}' لە کاتیگۆرییە ڕێگەپێدراوەکانی تۆدا نییە."
                     ]);
                 }
-                $productsById[$pid] = $product;
-                $lockedStocks[$pid] = WarehouseStock::lockForUpdate()->firstOrCreate(
-                    ['warehouse_id' => $order->warehouse_id, 'product_id' => $pid],
-                    ['quantity' => 0, 'reserved_quantity' => 0]
-                );
             }
+            $lockedStocks = $this->lockWarehouseStocks((int) $order->warehouse_id, $sortedProductIds->all());
+            $specialPricesByProduct = $customer->specialPrices()
+                ->whereIn('product_id', $sortedProductIds->all())
+                ->get()
+                ->keyBy('product_id');
 
             // پاشەکەوتکردنی کاڵاکان بە هەمان ڕیزبەندی نێردراو و کەمکردنەوەی ڕاستەوخۆ لە ستۆکی کۆگا
             foreach ($itemsData as $item) {
@@ -194,7 +197,7 @@ class SalesOrderService
                 }
 
                 // دیاریکردنی نرخ بەپێی یاسای کڕیار (تایبەت پێشینەیە مەگەر بە دەست گۆڕدرابێت)
-                $priceInfo = $this->determineItemPriceAndType($customer, $product, $data);
+                $priceInfo = $this->determineItemPriceAndType($customer, $product, $data, $specialPricesByProduct);
                 $unitPrice = $priceInfo['price'];
                 $priceType = $priceInfo['price_type'];
                 $costPrice = (int) $product->cost_price; // Snapshot نرخی کڕین
@@ -277,6 +280,8 @@ class SalesOrderService
             }
 
             return $order;
+                });
+            });
         });
 
         // Notify new order created AFTER database commit if not DRAFT
@@ -330,167 +335,89 @@ class SalesOrderService
             ]);
         }
 
-        $updatedOrder = DB::transaction(function () use ($order, $data, $user, $isCashVanOrder, $isCustomerOrder) {
-            $customerId = $data['customer_id'] ?? $order->customer_id;
-            $customer = $this->getCustomerForOrder($customerId);
+        $previousItemCount = 0;
+        $newItemCount = 0;
 
-            $this->checkCustomerAssignment($customer, $user);
-            $allowedCategoryIds = $isCustomerOrder ? $customer->getNormalizedAllowedCategoryIds() : [];
+        $updatedOrder = WarehouseStock::deferBroadcasts(function () use ($order, $data, $user, $isCashVanOrder, $isCustomerOrder, &$previousItemCount, &$newItemCount) {
+            return AuditService::deferBroadcasts(function () use ($order, $data, $user, $isCashVanOrder, $isCustomerOrder, &$previousItemCount, &$newItemCount) {
+                return DB::transaction(function () use ($order, $data, $user, $isCashVanOrder, $isCustomerOrder, &$previousItemCount, &$newItemCount) {
+                    $customerId = $data['customer_id'] ?? $order->customer_id;
+                    $customer = $this->getCustomerForOrder($customerId);
 
-            // گەڕاندنەوەی تەواوی ستۆکی کاڵاکانی پێشوو پێش سڕینەوەیان بۆ مسۆگەرکردنی حیساباتی دروست
-            $this->restoreStockForOrder($order, $user, "گەڕاندنەوەی ستۆک بۆ دەستکاریکردنی پسوڵەی #{$order->order_number}");
+                    $this->checkCustomerAssignment($customer, $user);
+                    $allowedCategoryIds = $isCustomerOrder ? $customer->getNormalizedAllowedCategoryIds() : [];
+                    $targetWarehouseId = (int) ($data['warehouse_id'] ?? $order->warehouse_id);
 
-            $targetWarehouseId = $data['warehouse_id'] ?? $order->warehouse_id;
+                    $syncResult = $this->syncOrderItemsAndStock(
+                        $order,
+                        $customer,
+                        $targetWarehouseId,
+                        $data,
+                        $user,
+                        $isCashVanOrder,
+                        $isCustomerOrder,
+                        $allowedCategoryIds,
+                        "گەڕاندنەوەی ستۆک بۆ دەستکاریکردنی پسوڵەی #{$order->order_number}",
+                        "فرۆشتنی کاڵا لە دەستکاریکردنی پسوڵەی #{$order->order_number}"
+                    );
+                    $previousItemCount = $syncResult['previous_item_count'];
+                    $newItemCount = $syncResult['new_item_count'];
+                    $subtotal = $syncResult['subtotal'];
+                    $totalProfit = $syncResult['total_profit'];
 
-            // Update basic info
-            $order->update([
-                'customer_id' => $customer->id,
-                'notes' => $data['notes'] ?? $order->notes,
-                'warehouse_id' => $targetWarehouseId,
-            ]);
+                    // ١. داشکاندنی بەردەوامی کڕیار (Permanent Customer Discount)
+                    $permDiscountPercent = max(0, min(100, (float) ($customer->permanent_discount ?? 0)));
+                    $permDiscountAmount = 0;
+                    if ($permDiscountPercent > 0) {
+                        $permDiscountAmount = (int) round(($subtotal * $permDiscountPercent) / 100);
+                    }
+                    $amountAfterPermDiscount = max(0, $subtotal - $permDiscountAmount);
 
-            // Remove old items
-            $order->items()->forceDelete();
+                    // ٢. داشکاندنی تایبەت بەم پسوڵەیە (Invoice / Order Discount)
+                    $discountType = strtoupper($data['discount_type'] ?? ($order->discount_type ?? 'PERCENT'));
+                    $invoiceDiscountPercent = isset($data['discount_percent']) ? max(0, min(100, (float) $data['discount_percent'])) : max(0, min(100, (float) $order->discount_percent));
+                    $invoiceDiscountAmount = 0;
 
-            $subtotal = 0;
-            $totalProfit = 0;
+                    if ($discountType === 'FIXED' || (isset($data['discount_amount']) && (int)$data['discount_amount'] > 0 && $invoiceDiscountPercent == 0)) {
+                        $discountType = 'FIXED';
+                        $fixedAmount = isset($data['discount_amount']) ? (int)$data['discount_amount'] : (int)$order->discount_amount;
+                        $invoiceDiscountAmount = min($amountAfterPermDiscount, max(0, $fixedAmount));
+                    } elseif ($invoiceDiscountPercent > 0) {
+                        $discountType = 'PERCENT';
+                        $invoiceDiscountAmount = (int) round(($amountAfterPermDiscount * $invoiceDiscountPercent) / 100);
+                    }
 
-            $itemsData = array_values($data['items'] ?? []);
+                    $totalAmount = max(0, $amountAfterPermDiscount - $invoiceDiscountAmount);
+                    $netTotalProfit = $totalProfit - $permDiscountAmount - $invoiceDiscountAmount;
 
-            $productsById = [];
-            $lockedStocks = [];
-            $sortedProductIds = collect($itemsData)
-                ->pluck('product_id')
-                ->map(fn ($id) => (int) $id)
-                ->unique()
-                ->sort()
-                ->values();
-
-            foreach ($sortedProductIds as $pid) {
-                $product = Product::findOrFail($pid);
-                if ($product->is_parent) {
-                    throw ValidationException::withMessages([
-                        'items' => "کاڵای '{$product->name}' کاڵایەکی سەرەکی فرە-جۆرە؛ تکایە یەکێک لە جۆرەکانی هەڵبژێرە."
+                    $order->update([
+                        'customer_id' => $customer->id,
+                        'notes' => $data['notes'] ?? $order->notes,
+                        'warehouse_id' => $targetWarehouseId,
+                        'subtotal' => $subtotal,
+                        'permanent_discount_percent' => $permDiscountPercent,
+                        'permanent_discount_amount' => $permDiscountAmount,
+                        'discount_percent' => $invoiceDiscountPercent,
+                        'discount_amount' => $invoiceDiscountAmount,
+                        'discount_type' => $discountType,
+                        'total_amount' => $totalAmount,
+                        'total_profit' => $netTotalProfit,
+                        'version' => ((int) ($order->version ?? 1)) + 1,
                     ]);
-                }
-                if ($isCustomerOrder && (!$product->is_active || !in_array((int) $product->category_id, $allowedCategoryIds, true))) {
-                    throw ValidationException::withMessages([
-                        'items' => "کاڵای '{$product->name}' لە کاتیگۆرییە ڕێگەپێدراوەکانی تۆدا نییە."
-                    ]);
-                }
-                $productsById[$pid] = $product;
-                $lockedStocks[$pid] = WarehouseStock::lockForUpdate()->firstOrCreate(
-                    ['warehouse_id' => $targetWarehouseId, 'product_id' => $pid],
-                    ['quantity' => 0, 'reserved_quantity' => 0]
-                );
-            }
 
-            foreach ($itemsData as $item) {
-                $quantity = (float) $item['quantity'];
-                if ($quantity <= 0) {
-                    throw ValidationException::withMessages([
-                        'items' => 'بڕی کاڵا دەبێت لە ٠ زیاتر بێت.'
-                    ]);
-                }
+                    $requestedStatus = $data['status'] ?? $order->status;
+                    if ($requestedStatus !== $order->status && !in_array($requestedStatus, [SalesOrder::STATUS_DRAFT, SalesOrder::STATUS_PACKING])) {
+                        $order = $this->transitionTo($order, $requestedStatus, $user);
+                    }
 
-                $pid = (int) $item['product_id'];
-                $product = $productsById[$pid];
-                $warehouseStock = $lockedStocks[$pid];
+                    // تۆمارکردنی کاڵای گەڕاوە لە هەمان پسوڵە ئەگەر هەبێت
+                    if (isset($data['returned_items'])) {
+                        $this->syncOrderReturns($order, $data['returned_items'], $user);
+                    }
 
-                $availQty = (float) $warehouseStock->quantity;
-                if ($availQty < $quantity) {
-                    throw ValidationException::withMessages([
-                        'items' => "بڕی پێویست لە ستۆکی کۆگا بەردەست نییە بۆ کاڵای '{$product->name}'. ستۆکی بەردەست: {$availQty}، داواکراو: {$quantity}."
-                    ]);
-                }
-
-                $priceInfo = $this->determineItemPriceAndType($customer, $product, $data);
-                $unitPrice = $priceInfo['price'];
-                $priceType = $priceInfo['price_type'];
-                $costPrice = (int) $product->cost_price;
-
-                $lineTotal = $unitPrice * $quantity;
-                $profit = ($unitPrice - $costPrice) * $quantity;
-
-                $orderItem = $order->items()->create([
-                    'product_id' => $product->id,
-                    'quantity' => $quantity,
-                    'unit_price' => $unitPrice,
-                    'cost_price' => $costPrice,
-                    'price_type' => $priceType,
-                    'discount_percent' => 0,
-                    'discount_amount' => 0,
-                    'line_total' => $lineTotal,
-                    'total_price' => $lineTotal,
-                    'profit' => $profit,
-                    'is_packed' => $isCashVanOrder,
-                    'packed_at' => $isCashVanOrder ? now() : null,
-                    'packed_by' => $isCashVanOrder ? $user->id : null,
-                    'notes' => $item['notes'] ?? null,
-                ]);
-
-                // کەمکردنەوەی ستۆکی کاڵای نوێکراوە لە کۆگا ڕاستەوخۆ بەبێ حجزکردن
-                $warehouseStock->adjustStock(
-                    -$quantity,
-                    StockTransaction::TYPE_DELIVERY,
-                    $user->id,
-                    'sales_order_item',
-                    $orderItem->id,
-                    "فرۆشتنی کاڵا لە دەستکاریکردنی پسوڵەی #{$order->order_number}"
-                );
-
-                $subtotal += $lineTotal;
-                $totalProfit += $profit;
-            }
-
-            // ١. داشکاندنی بەردەوامی کڕیار (Permanent Customer Discount)
-            $permDiscountPercent = max(0, min(100, (float) ($customer->permanent_discount ?? 0)));
-            $permDiscountAmount = 0;
-            if ($permDiscountPercent > 0) {
-                $permDiscountAmount = (int) round(($subtotal * $permDiscountPercent) / 100);
-            }
-            $amountAfterPermDiscount = max(0, $subtotal - $permDiscountAmount);
-
-            // ٢. داشکاندنی تایبەت بەم پسوڵەیە (Invoice / Order Discount)
-            $discountType = strtoupper($data['discount_type'] ?? ($order->discount_type ?? 'PERCENT'));
-            $invoiceDiscountPercent = isset($data['discount_percent']) ? max(0, min(100, (float) $data['discount_percent'])) : max(0, min(100, (float) $order->discount_percent));
-            $invoiceDiscountAmount = 0;
-
-            if ($discountType === 'FIXED' || (isset($data['discount_amount']) && (int)$data['discount_amount'] > 0 && $invoiceDiscountPercent == 0)) {
-                $discountType = 'FIXED';
-                $fixedAmount = isset($data['discount_amount']) ? (int)$data['discount_amount'] : (int)$order->discount_amount;
-                $invoiceDiscountAmount = min($amountAfterPermDiscount, max(0, $fixedAmount));
-            } elseif ($invoiceDiscountPercent > 0) {
-                $discountType = 'PERCENT';
-                $invoiceDiscountAmount = (int) round(($amountAfterPermDiscount * $invoiceDiscountPercent) / 100);
-            }
-
-            $totalAmount = max(0, $amountAfterPermDiscount - $invoiceDiscountAmount);
-            $netTotalProfit = $totalProfit - $permDiscountAmount - $invoiceDiscountAmount;
-
-            $order->update([
-                'subtotal' => $subtotal,
-                'permanent_discount_percent' => $permDiscountPercent,
-                'permanent_discount_amount' => $permDiscountAmount,
-                'discount_percent' => $invoiceDiscountPercent,
-                'discount_amount' => $invoiceDiscountAmount,
-                'discount_type' => $discountType,
-                'total_amount' => $totalAmount,
-                'total_profit' => $netTotalProfit,
-                'version' => ((int) ($order->version ?? 1)) + 1,
-            ]);
-
-            $requestedStatus = $data['status'] ?? $order->status;
-            if ($requestedStatus !== $order->status && !in_array($requestedStatus, [SalesOrder::STATUS_DRAFT, SalesOrder::STATUS_PACKING])) {
-                $order = $this->transitionTo($order, $requestedStatus, $user);
-            }
-
-            // تۆمارکردنی کاڵای گەڕاوە لە هەمان پسوڵە ئەگەر هەبێت
-            if (isset($data['returned_items'])) {
-                $this->syncOrderReturns($order, $data['returned_items'], $user);
-            }
-
-            return $order;
+                    return $order;
+                });
+            });
         });
 
         try {
@@ -498,7 +425,7 @@ class SalesOrderService
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::warning("Event broadcast failed for order update: " . $e->getMessage());
         }
-        if ($updatedOrder->status !== SalesOrder::STATUS_DRAFT) {
+        if ($updatedOrder->status !== SalesOrder::STATUS_DRAFT && $previousItemCount === 0 && $newItemCount > 0) {
             $this->dispatchOrderNotification($updatedOrder, $user);
         }
 
@@ -792,34 +719,63 @@ class SalesOrderService
     public function restoreStockForOrder(SalesOrder $order, $user, string $notes = ''): void
     {
         $items = $order->items()->reorder('product_id', 'asc')->get();
-        foreach ($items as $item) {
-            // هەژمارکردنی بڕی کەمکراوەی ڕاستەقینە لە ڕێگەی تراکنشنی فرۆشتن
-            $deductedSales = (float) StockTransaction::where('warehouse_id', $order->warehouse_id)
-                ->where('product_id', $item->product_id)
-                ->where(function ($q) use ($item, $order) {
-                    $q->where(function ($sq) use ($item) {
-                        $sq->where('reference_type', 'sales_order_item')
-                           ->where('reference_id', $item->id);
-                    })->orWhere(function ($sq) use ($order) {
-                        $sq->where('reference_type', 'sales_order')
-                           ->where('reference_id', $order->id);
-                    });
-                })
-                ->whereIn('type', [StockTransaction::TYPE_DELIVERY, StockTransaction::TYPE_SALE, StockTransaction::TYPE_PACKED, 'out'])
-                ->sum('quantity_change');
+        $this->restoreStockForItems($order, $items, $user, $notes);
+    }
 
-            $alreadyReturned = (float) StockTransaction::where('warehouse_id', $order->warehouse_id)
-                ->where('product_id', $item->product_id)
-                ->where('reference_type', 'sales_order_item')
-                ->where('reference_id', $item->id)
-                ->whereIn('type', [StockTransaction::TYPE_RETURN, self::STOCK_TYPE_UNPACKED])
-                ->sum('quantity_change');
+    /**
+     * Batched stock restoration for a collection of SalesOrderItem rows belonging to an order.
+     */
+    private function restoreStockForItems(SalesOrder $order, $items, $user, string $notes = '', ?array $preloadedStocks = null): void
+    {
+        if ($items->isEmpty()) {
+            return;
+        }
+
+        $productIds = $items->pluck('product_id')->map(fn ($id) => (int) $id)->unique()->sort()->values()->all();
+        $itemIds = $items->pluck('id')->map(fn ($id) => (int) $id)->unique()->values()->all();
+
+        $deductedByItem = StockTransaction::where('warehouse_id', $order->warehouse_id)
+            ->whereIn('product_id', $productIds)
+            ->where('reference_type', 'sales_order_item')
+            ->whereIn('reference_id', $itemIds)
+            ->whereIn('type', [StockTransaction::TYPE_DELIVERY, StockTransaction::TYPE_SALE, StockTransaction::TYPE_PACKED, 'out'])
+            ->selectRaw('reference_id, product_id, SUM(quantity_change) as total')
+            ->groupBy('reference_id', 'product_id')
+            ->get()
+            ->mapWithKeys(fn ($row) => ["{$row->reference_id}:{$row->product_id}" => (float) $row->total]);
+
+        $deductedByOrder = StockTransaction::where('warehouse_id', $order->warehouse_id)
+            ->whereIn('product_id', $productIds)
+            ->where('reference_type', 'sales_order')
+            ->where('reference_id', $order->id)
+            ->whereIn('type', [StockTransaction::TYPE_DELIVERY, StockTransaction::TYPE_SALE, StockTransaction::TYPE_PACKED, 'out'])
+            ->selectRaw('product_id, SUM(quantity_change) as total')
+            ->groupBy('product_id')
+            ->pluck('total', 'product_id');
+
+        $returnedByItem = StockTransaction::where('warehouse_id', $order->warehouse_id)
+            ->whereIn('product_id', $productIds)
+            ->where('reference_type', 'sales_order_item')
+            ->whereIn('reference_id', $itemIds)
+            ->whereIn('type', [StockTransaction::TYPE_RETURN, self::STOCK_TYPE_UNPACKED])
+            ->selectRaw('reference_id, product_id, SUM(quantity_change) as total')
+            ->groupBy('reference_id', 'product_id')
+            ->get()
+            ->mapWithKeys(fn ($row) => ["{$row->reference_id}:{$row->product_id}" => (float) $row->total]);
+
+        $lockedStocks = $preloadedStocks ?? $this->lockWarehouseStocks((int) $order->warehouse_id, $productIds);
+
+        foreach ($items as $item) {
+            $pid = (int) $item->product_id;
+            $key = "{$item->id}:{$pid}";
+            $deductedSales = (float) ($deductedByItem[$key] ?? 0.0) + (float) ($deductedByOrder[$pid] ?? 0.0);
+            $alreadyReturned = (float) ($returnedByItem[$key] ?? 0.0);
 
             $netDeducted = abs($deductedSales) - $alreadyReturned;
             $qtyToRestore = $netDeducted > 0 ? $netDeducted : ($deductedSales < 0 ? 0 : (float) $item->quantity);
 
-            $warehouseStock = WarehouseStock::lockForUpdate()->firstOrCreate(
-                ['warehouse_id' => $order->warehouse_id, 'product_id' => $item->product_id],
+            $warehouseStock = $lockedStocks[$pid] ?? WarehouseStock::lockForUpdate()->firstOrCreate(
+                ['warehouse_id' => $order->warehouse_id, 'product_id' => $pid],
                 ['quantity' => 0, 'reserved_quantity' => 0]
             );
 
@@ -839,6 +795,359 @@ class SalesOrderService
                 $warehouseStock->releaseStock(min((float) $item->quantity, (float) $warehouseStock->reserved_quantity), $user->id, 'sales_order', $order->id, 'Legacy reservation release');
             }
         }
+    }
+
+    /**
+     * Batch-loads products by ID and fails with ModelNotFoundException if any are missing.
+     *
+     * @param  array<int, int>  $productIds
+     * @return array<int, Product>
+     */
+    private function loadProductsOrFail(array $productIds): array
+    {
+        if (empty($productIds)) {
+            return [];
+        }
+
+        $products = Product::whereIn('id', $productIds)->get()->keyBy('id');
+        $result = [];
+        foreach ($productIds as $pid) {
+            if (!$products->has($pid)) {
+                throw (new \Illuminate\Database\Eloquent\ModelNotFoundException())->setModel(Product::class, [$pid]);
+            }
+            $result[$pid] = $products->get($pid);
+        }
+
+        return $result;
+    }
+
+    /**
+     * Locks WarehouseStock rows for the given warehouse and product IDs in ascending product_id order
+     * to prevent deadlocks and minimize round-trip queries.
+     *
+     * @param  array<int, int>  $productIds
+     * @return array<int, WarehouseStock>
+     */
+    private function lockWarehouseStocks(int $warehouseId, array $productIds): array
+    {
+        if (empty($productIds)) {
+            return [];
+        }
+
+        sort($productIds);
+        $locked = WarehouseStock::where('warehouse_id', $warehouseId)
+            ->whereIn('product_id', $productIds)
+            ->orderBy('product_id', 'asc')
+            ->lockForUpdate()
+            ->get()
+            ->keyBy('product_id');
+
+        $result = [];
+        foreach ($productIds as $pid) {
+            if ($locked->has($pid)) {
+                $result[$pid] = $locked->get($pid);
+            } else {
+                $result[$pid] = WarehouseStock::lockForUpdate()->firstOrCreate(
+                    ['warehouse_id' => $warehouseId, 'product_id' => $pid],
+                    ['quantity' => 0, 'reserved_quantity' => 0]
+                );
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Syncs order items and warehouse stock using delta updates when the warehouse is unchanged.
+     * Unchanged items trigger zero stock adjustments, zero stock transactions, zero audit logs, and zero broadcasts.
+     */
+    private function syncOrderItemsAndStock(
+        SalesOrder $order,
+        Customer $customer,
+        int $targetWarehouseId,
+        array $data,
+        $user,
+        bool $isCashVanOrder,
+        bool $isCustomerOrder,
+        array $allowedCategoryIds,
+        string $restoreNote,
+        string $deductNote
+    ): array {
+        $existingItems = $order->items()->reorder('id', 'asc')->get();
+        $previousItemCount = $existingItems->count();
+        $rawItems = array_values($data['items'] ?? []);
+
+        // Aggregate incoming items by product_id while preserving first-seen order
+        $aggregatedItems = [];
+        foreach ($rawItems as $item) {
+            $quantity = (float) $item['quantity'];
+            if ($quantity <= 0) {
+                throw ValidationException::withMessages([
+                    'items' => 'بڕی کاڵا دەبێت لە ٠ زیاتر بێت.'
+                ]);
+            }
+            $pid = (int) $item['product_id'];
+            if (!isset($aggregatedItems[$pid])) {
+                $aggregatedItems[$pid] = [
+                    'product_id' => $pid,
+                    'quantity' => $quantity,
+                    'notes' => $item['notes'] ?? null,
+                ];
+            } else {
+                $aggregatedItems[$pid]['quantity'] += $quantity;
+                if (array_key_exists('notes', $item) && $item['notes'] !== null && $item['notes'] !== '') {
+                    $aggregatedItems[$pid]['notes'] = $item['notes'];
+                }
+            }
+        }
+
+        $incomingProductIds = array_keys($aggregatedItems);
+        $sortedIncomingIds = $incomingProductIds;
+        sort($sortedIncomingIds);
+
+        $productsById = $this->loadProductsOrFail($sortedIncomingIds);
+        foreach ($sortedIncomingIds as $pid) {
+            $product = $productsById[$pid];
+            if ($product->is_parent) {
+                throw ValidationException::withMessages([
+                    'items' => "کاڵای '{$product->name}' کاڵایەکی سەرەکی فرە-جۆرە؛ تکایە یەکێک لە جۆرەکانی هەڵبژێرە."
+                ]);
+            }
+            if ($isCustomerOrder && (!$product->is_active || !in_array((int) $product->category_id, $allowedCategoryIds, true))) {
+                throw ValidationException::withMessages([
+                    'items' => "کاڵای '{$product->name}' لە کاتیگۆرییە ڕێگەپێدراوەکانی تۆدا نییە."
+                ]);
+            }
+        }
+
+        $specialPricesByProduct = empty($sortedIncomingIds)
+            ? collect()
+            : $customer->specialPrices()
+                ->whereIn('product_id', $sortedIncomingIds)
+                ->get()
+                ->keyBy('product_id');
+
+        $subtotal = 0;
+        $totalProfit = 0;
+        $warehouseChanged = (int) $order->warehouse_id !== $targetWarehouseId;
+
+        if ($warehouseChanged) {
+            $this->restoreStockForItems($order, $existingItems, $user, $restoreNote);
+            $order->items()->forceDelete();
+            $lockedStocks = $this->lockWarehouseStocks($targetWarehouseId, $sortedIncomingIds);
+
+            foreach ($aggregatedItems as $pid => $item) {
+                $quantity = (float) $item['quantity'];
+                $product = $productsById[$pid];
+                $warehouseStock = $lockedStocks[$pid];
+
+                $availQty = (float) $warehouseStock->quantity;
+                if ($availQty < $quantity) {
+                    throw ValidationException::withMessages([
+                        'items' => "بڕی پێویست لە ستۆکی کۆگا بەردەست نییە بۆ کاڵای '{$product->name}'. ستۆکی بەردەست: {$availQty}، داواکراو: {$quantity}."
+                    ]);
+                }
+
+                $priceInfo = $this->determineItemPriceAndType($customer, $product, $data, $specialPricesByProduct);
+                $unitPrice = $priceInfo['price'];
+                $priceType = $priceInfo['price_type'];
+                $costPrice = (int) $product->cost_price;
+
+                $lineTotal = $unitPrice * $quantity;
+                $profit = ($unitPrice - $costPrice) * $quantity;
+
+                $orderItem = $order->items()->create([
+                    'product_id' => $product->id,
+                    'quantity' => $quantity,
+                    'unit_price' => $unitPrice,
+                    'cost_price' => $costPrice,
+                    'price_type' => $priceType,
+                    'discount_percent' => 0,
+                    'discount_amount' => 0,
+                    'line_total' => $lineTotal,
+                    'total_price' => $lineTotal,
+                    'profit' => $profit,
+                    'is_packed' => $isCashVanOrder,
+                    'packed_at' => $isCashVanOrder ? now() : null,
+                    'packed_by' => $isCashVanOrder ? $user->id : null,
+                    'notes' => $item['notes'],
+                ]);
+
+                $warehouseStock->adjustStock(
+                    -$quantity,
+                    StockTransaction::TYPE_DELIVERY,
+                    $user->id,
+                    'sales_order_item',
+                    $orderItem->id,
+                    $deductNote
+                );
+
+                $subtotal += $lineTotal;
+                $totalProfit += $profit;
+            }
+
+            return [
+                'previous_item_count' => $previousItemCount,
+                'new_item_count' => count($aggregatedItems),
+                'subtotal' => $subtotal,
+                'total_profit' => $totalProfit,
+            ];
+        }
+
+        // Same warehouse: lock union of existing + incoming product IDs in sorted order (deadlock-safe)
+        $existingByProduct = $existingItems->groupBy('product_id');
+        $allProductIds = array_values(array_unique(array_merge(
+            $existingItems->pluck('product_id')->map(fn ($id) => (int) $id)->all(),
+            $sortedIncomingIds
+        )));
+        sort($allProductIds);
+
+        $lockedStocks = $this->lockWarehouseStocks($targetWarehouseId, $allProductIds);
+
+        // 1. Restore & remove items no longer in the order
+        $removedItems = $existingItems->filter(fn ($it) => !isset($aggregatedItems[(int) $it->product_id]))->values();
+        if ($removedItems->isNotEmpty()) {
+            $this->restoreStockForItems($order, $removedItems, $user, $restoreNote, $lockedStocks);
+            $order->items()->whereIn('id', $removedItems->pluck('id')->all())->forceDelete();
+        }
+
+        // 2. Apply deltas for retained/updated items and create new items
+        foreach ($aggregatedItems as $pid => $item) {
+            $quantity = (float) $item['quantity'];
+            $product = $productsById[$pid];
+            $warehouseStock = $lockedStocks[$pid];
+            $existingGroup = $existingByProduct->get($pid);
+
+            $priceInfo = $this->determineItemPriceAndType($customer, $product, $data, $specialPricesByProduct);
+            $unitPrice = $priceInfo['price'];
+            $priceType = $priceInfo['price_type'];
+
+            if ($existingGroup && $existingGroup->count() === 1) {
+                $existingItem = $existingGroup->first();
+                $oldQty = (float) $existingItem->quantity;
+                $delta = $quantity - $oldQty;
+
+                if ($delta > 1e-6) {
+                    $availQty = (float) $warehouseStock->quantity;
+                    if ($availQty < $delta) {
+                        $totalAvail = $availQty + $oldQty;
+                        throw ValidationException::withMessages([
+                            'items' => "بڕی پێویست لە ستۆکی کۆگا بەردەست نییە بۆ کاڵای '{$product->name}'. ستۆکی بەردەست: {$totalAvail}، داواکراو: {$quantity}."
+                        ]);
+                    }
+                    $warehouseStock->adjustStock(
+                        -$delta,
+                        StockTransaction::TYPE_DELIVERY,
+                        $user->id,
+                        'sales_order_item',
+                        $existingItem->id,
+                        $deductNote
+                    );
+                } elseif ($delta < -1e-6) {
+                    $warehouseStock->adjustStock(
+                        abs($delta),
+                        StockTransaction::TYPE_RETURN,
+                        $user->id,
+                        'sales_order_item',
+                        $existingItem->id,
+                        $restoreNote
+                    );
+                }
+
+                $costPrice = $existingItem->cost_price !== null ? (int) $existingItem->cost_price : (int) $product->cost_price;
+                $lineTotal = (int) round($unitPrice * $quantity);
+                $profit = (int) round(($unitPrice - $costPrice) * $quantity);
+                $nextIsPacked = $isCashVanOrder ? true : (bool) $existingItem->is_packed;
+                $nextNotes = $item['notes'];
+
+                $hasChanges = abs($delta) > 1e-6
+                    || (int) $existingItem->unit_price !== $unitPrice
+                    || (int) $existingItem->cost_price !== $costPrice
+                    || (string) $existingItem->price_type !== (string) $priceType
+                    || (int) $existingItem->line_total !== $lineTotal
+                    || (int) $existingItem->total_price !== $lineTotal
+                    || (int) $existingItem->profit !== $profit
+                    || (bool) $existingItem->is_packed !== $nextIsPacked
+                    || ($existingItem->notes ?? null) !== $nextNotes;
+
+                if ($hasChanges) {
+                    $updateFields = [
+                        'quantity' => $quantity,
+                        'unit_price' => $unitPrice,
+                        'cost_price' => $costPrice,
+                        'price_type' => $priceType,
+                        'line_total' => $lineTotal,
+                        'total_price' => $lineTotal,
+                        'profit' => $profit,
+                        'is_packed' => $nextIsPacked,
+                        'notes' => $nextNotes,
+                    ];
+                    if ($isCashVanOrder && !$existingItem->is_packed) {
+                        $updateFields['packed_at'] = now();
+                        $updateFields['packed_by'] = $user->id;
+                    }
+                    $existingItem->update($updateFields);
+                }
+
+                $subtotal += $lineTotal;
+                $totalProfit += $profit;
+                continue;
+            }
+
+            // Legacy duplicate rows for the same product_id: consolidate safely
+            if ($existingGroup && $existingGroup->count() > 1) {
+                $this->restoreStockForItems($order, $existingGroup, $user, $restoreNote, $lockedStocks);
+                $order->items()->whereIn('id', $existingGroup->pluck('id')->all())->forceDelete();
+                $warehouseStock->refresh();
+            }
+
+            $availQty = (float) $warehouseStock->quantity;
+            if ($availQty < $quantity) {
+                throw ValidationException::withMessages([
+                    'items' => "بڕی پێویست لە ستۆکی کۆگا بەردەست نییە بۆ کاڵای '{$product->name}'. ستۆکی بەردەست: {$availQty}، داواکراو: {$quantity}."
+                ]);
+            }
+
+            $costPrice = (int) $product->cost_price;
+            $lineTotal = (int) round($unitPrice * $quantity);
+            $profit = (int) round(($unitPrice - $costPrice) * $quantity);
+
+            $orderItem = $order->items()->create([
+                'product_id' => $product->id,
+                'quantity' => $quantity,
+                'unit_price' => $unitPrice,
+                'cost_price' => $costPrice,
+                'price_type' => $priceType,
+                'discount_percent' => 0,
+                'discount_amount' => 0,
+                'line_total' => $lineTotal,
+                'total_price' => $lineTotal,
+                'profit' => $profit,
+                'is_packed' => $isCashVanOrder,
+                'packed_at' => $isCashVanOrder ? now() : null,
+                'packed_by' => $isCashVanOrder ? $user->id : null,
+                'notes' => $item['notes'],
+            ]);
+
+            $warehouseStock->adjustStock(
+                -$quantity,
+                StockTransaction::TYPE_DELIVERY,
+                $user->id,
+                'sales_order_item',
+                $orderItem->id,
+                $deductNote
+            );
+
+            $subtotal += $lineTotal;
+            $totalProfit += $profit;
+        }
+
+        return [
+            'previous_item_count' => $previousItemCount,
+            'new_item_count' => count($aggregatedItems),
+            'subtotal' => $subtotal,
+            'total_profit' => $totalProfit,
+        ];
     }
 
     public function setItemPacked(SalesOrder $order, \App\Models\SalesOrderItem $item, bool $packed, $user): void
@@ -1206,196 +1515,122 @@ class SalesOrderService
 
         $isCustomerOrder = $user && method_exists($user, 'isCustomer') && $user->isCustomer();
 
-        $updatedOrder = DB::transaction(function () use ($order, $data, $user, $isCashVanOrder, $isCustomerOrder) {
-            // Lock order for update to prevent concurrent race conditions
-            $order = SalesOrder::lockForUpdate()->findOrFail($order->id);
+        $previousItemCount = 0;
+        $newItemCount = 0;
 
-            if ($isCustomerOrder) {
-                if ((int) $order->customer_id !== (int) ($user->customer?->id ?? -1)) {
-                    throw ValidationException::withMessages([
-                        'customer_id' => 'تۆ ڕێگەپێدراو نیت بۆ دەستکاریکردنی ئەم پسوڵەیە.'
+        $updatedOrder = WarehouseStock::deferBroadcasts(function () use ($order, $data, $user, $isCashVanOrder, $isCustomerOrder, &$previousItemCount, &$newItemCount) {
+            return AuditService::deferBroadcasts(function () use ($order, $data, $user, $isCashVanOrder, $isCustomerOrder, &$previousItemCount, &$newItemCount) {
+                return DB::transaction(function () use ($order, $data, $user, $isCashVanOrder, $isCustomerOrder, &$previousItemCount, &$newItemCount) {
+                    // Lock order for update to prevent concurrent race conditions
+                    $order = SalesOrder::lockForUpdate()->findOrFail($order->id);
+
+                    if ($isCustomerOrder) {
+                        if ((int) $order->customer_id !== (int) ($user->customer?->id ?? -1)) {
+                            throw ValidationException::withMessages([
+                                'customer_id' => 'تۆ ڕێگەپێدراو نیت بۆ دەستکاریکردنی ئەم پسوڵەیە.'
+                            ]);
+                        }
+                        if ($order->status !== SalesOrder::STATUS_DRAFT) {
+                            throw ValidationException::withMessages([
+                                'status' => 'تەنها پسوڵەی کاتی (DRAFT) دەتوانرێت لەلایەن کڕیارەوە دەستکاری بکرێت.'
+                            ]);
+                        }
+                    }
+
+                    // Status consistency check: Shared order can only be edited while it is in PACKING, DRAFT, or CONFIRMED status
+                    if (!in_array($order->status, [SalesOrder::STATUS_PACKING, SalesOrder::STATUS_DRAFT, SalesOrder::STATUS_CONFIRMED])
+                        && !($isCashVanOrder && $order->status === SalesOrder::STATUS_IN_DELIVERY)) {
+                        throw new \RuntimeException('ناتوانرێت دەستکاری پسوڵەی هاوبەش بکرێت چونکە پێشتر ئامادەکراوە یان لە پرۆسەدایە.');
+                    }
+
+                    // Concurrent edit validation (optimistic locking / stale client check)
+                    $clientVersion = isset($data['version']) ? (int) $data['version'] : null;
+                    $currentVersion = (int) ($order->version ?? 1);
+                    if ($clientVersion !== null && $clientVersion > 0 && $currentVersion > 0 && $currentVersion > $clientVersion) {
+                        throw new \App\Exceptions\ConcurrencyConflictException($order);
+                    }
+
+                    // Lock customer row
+                    $customerId = $data['customer_id'] ?? $order->customer_id;
+                    $customer = $this->getCustomerForOrder($customerId);
+                    $this->checkCustomerAssignment($customer, $user);
+                    $allowedCategoryIds = $isCustomerOrder ? $customer->getNormalizedAllowedCategoryIds() : [];
+                    $targetWarehouseId = (int) ($data['warehouse_id'] ?? $order->warehouse_id);
+
+                    $syncResult = $this->syncOrderItemsAndStock(
+                        $order,
+                        $customer,
+                        $targetWarehouseId,
+                        $data,
+                        $user,
+                        $isCashVanOrder,
+                        $isCustomerOrder,
+                        $allowedCategoryIds,
+                        "گەڕاندنەوەی ستۆک بۆ دەستکاریکردنی پسوڵەی هاوبەش #{$order->order_number}",
+                        "فرۆشتنی کاڵا لە دەستکاریکردنی پسوڵەی هاوبەش #{$order->order_number}"
+                    );
+                    $previousItemCount = $syncResult['previous_item_count'];
+                    $newItemCount = $syncResult['new_item_count'];
+                    $subtotal = $syncResult['subtotal'];
+                    $totalProfit = $syncResult['total_profit'];
+
+                    $permDiscountPercent = max(0, min(100, (float) ($customer->permanent_discount ?? 0)));
+                    $permDiscountAmount = 0;
+                    if ($permDiscountPercent > 0) {
+                        $permDiscountAmount = (int) round(($subtotal * $permDiscountPercent) / 100);
+                    }
+                    $amountAfterPermDiscount = max(0, $subtotal - $permDiscountAmount);
+
+                    $discountType = strtoupper($data['discount_type'] ?? ($order->discount_type ?? 'PERCENT'));
+                    $invoiceDiscountPercent = isset($data['discount_percent']) ? max(0, min(100, (float) $data['discount_percent'])) : max(0, min(100, (float) $order->discount_percent));
+                    $invoiceDiscountAmount = 0;
+
+                    if ($discountType === 'FIXED' || (isset($data['discount_amount']) && (int)$data['discount_amount'] > 0 && $invoiceDiscountPercent == 0)) {
+                        $discountType = 'FIXED';
+                        $fixedAmount = isset($data['discount_amount']) ? (int) $data['discount_amount'] : (int) $order->discount_amount;
+                        $invoiceDiscountAmount = min($amountAfterPermDiscount, max(0, $fixedAmount));
+                    } elseif ($invoiceDiscountPercent > 0) {
+                        $discountType = 'PERCENT';
+                        $invoiceDiscountAmount = (int) round(($amountAfterPermDiscount * $invoiceDiscountPercent) / 100);
+                    }
+
+                    $totalAmount = max(0, $amountAfterPermDiscount - $invoiceDiscountAmount);
+                    $netTotalProfit = $totalProfit - $permDiscountAmount - $invoiceDiscountAmount;
+
+                    // Increment version and save order
+                    $order->update([
+                        'customer_id' => $customer->id,
+                        'warehouse_id' => $targetWarehouseId,
+                        'notes' => $data['notes'] ?? $order->notes,
+                        'subtotal' => $subtotal,
+                        'permanent_discount_percent' => $permDiscountPercent,
+                        'permanent_discount_amount' => $permDiscountAmount,
+                        'discount_percent' => $invoiceDiscountPercent,
+                        'discount_amount' => $invoiceDiscountAmount,
+                        'discount_type' => $discountType,
+                        'total_amount' => $totalAmount,
+                        'total_profit' => $netTotalProfit,
+                        'version' => $order->version + 1,
                     ]);
-                }
-                if ($order->status !== SalesOrder::STATUS_DRAFT) {
-                    throw ValidationException::withMessages([
-                        'status' => 'تەنها پسوڵەی کاتی (DRAFT) دەتوانرێت لەلایەن کڕیارەوە دەستکاری بکرێت.'
-                    ]);
-                }
-            }
 
-            // Status consistency check: Shared order can only be edited while it is in PACKING, DRAFT, or CONFIRMED status
-            if (!in_array($order->status, [SalesOrder::STATUS_PACKING, SalesOrder::STATUS_DRAFT, SalesOrder::STATUS_CONFIRMED])
-                && !($isCashVanOrder && $order->status === SalesOrder::STATUS_IN_DELIVERY)) {
-                throw new \RuntimeException('ناتوانرێت دەستکاری پسوڵەی هاوبەش بکرێت چونکە پێشتر ئامادەکراوە یان لە پرۆسەدایە.');
-            }
+                    $requestedStatus = $data['status'] ?? $order->status;
+                    if ($requestedStatus !== $order->status && !in_array($requestedStatus, [SalesOrder::STATUS_DRAFT, SalesOrder::STATUS_PACKING])) {
+                        $order = $this->transitionTo($order, $requestedStatus, $user);
+                    }
 
-            // Concurrent edit validation (optimistic locking / stale client check)
-            $clientVersion = isset($data['version']) ? (int) $data['version'] : null;
-            $currentVersion = (int) ($order->version ?? 1);
-            if ($clientVersion !== null && $clientVersion > 0 && $currentVersion > 0 && $currentVersion > $clientVersion) {
-                throw new \App\Exceptions\ConcurrencyConflictException($order);
-            }
+                    // تۆمارکردنی کاڵای گەڕاوە لە هەمان پسوڵە ئەگەر هەبێت
+                    if (isset($data['returned_items'])) {
+                        $this->syncOrderReturns($order, $data['returned_items'], $user);
+                    }
 
-            // Lock customer row
-            $customerId = $data['customer_id'] ?? $order->customer_id;
-            $customer = $this->getCustomerForOrder($customerId);
-            $this->checkCustomerAssignment($customer, $user);
-            $allowedCategoryIds = $isCustomerOrder ? $customer->getNormalizedAllowedCategoryIds() : [];
-
-            // گەڕاندنەوەی تەواوی ستۆکی کاڵاکانی پێشوو پێش سڕینەوەیان بۆ مسۆگەرکردنی حیساباتی دروست
-            $this->restoreStockForOrder($order, $user, "گەڕاندنەوەی ستۆک بۆ دەستکاریکردنی پسوڵەی هاوبەش #{$order->order_number}");
-
-            $targetWarehouseId = $data['warehouse_id'] ?? $order->warehouse_id;
-
-            // Clear old items
-            $order->items()->forceDelete();
-
-            $subtotal = 0;
-            $totalProfit = 0;
-
-            $itemsData = array_values($data['items'] ?? []);
-
-            $productsById = [];
-            $lockedStocks = [];
-            $sortedProductIds = collect($itemsData)
-                ->pluck('product_id')
-                ->map(fn ($id) => (int) $id)
-                ->unique()
-                ->sort()
-                ->values();
-
-            foreach ($sortedProductIds as $pid) {
-                $product = Product::findOrFail($pid);
-                if ($product->is_parent) {
-                    throw ValidationException::withMessages([
-                        'items' => "کاڵای '{$product->name}' کاڵایەکی سەرەکی فرە-جۆرە؛ تکایە یەکێک لە جۆرەکانی هەڵبژێرە."
-                    ]);
-                }
-                if ($isCustomerOrder && (!$product->is_active || !in_array((int) $product->category_id, $allowedCategoryIds, true))) {
-                    throw ValidationException::withMessages([
-                        'items' => "کاڵای '{$product->name}' لە کاتیگۆرییە ڕێگەپێدراوەکانی تۆدا نییە."
-                    ]);
-                }
-                $productsById[$pid] = $product;
-                $lockedStocks[$pid] = WarehouseStock::lockForUpdate()->firstOrCreate(
-                    ['warehouse_id' => $targetWarehouseId, 'product_id' => $pid],
-                    ['quantity' => 0, 'reserved_quantity' => 0]
-                );
-            }
-
-            foreach ($itemsData as $item) {
-                $quantity = (float) $item['quantity'];
-                if ($quantity <= 0) {
-                    throw ValidationException::withMessages([
-                        'items' => 'بڕی کاڵا دەبێت لە ٠ زیاتر بێت.'
-                    ]);
-                }
-
-                $pid = (int) $item['product_id'];
-                $product = $productsById[$pid];
-                $warehouseStock = $lockedStocks[$pid];
-
-                $availQty = (float) $warehouseStock->quantity;
-                if ($availQty < $quantity) {
-                    throw ValidationException::withMessages([
-                        'items' => "بڕی پێویست لە ستۆکی کۆگا بەردەست نییە بۆ کاڵای '{$product->name}'. ستۆکی بەردەست: {$availQty}، داواکراو: {$quantity}."
-                    ]);
-                }
-
-                $priceInfo = $this->determineItemPriceAndType($customer, $product, $data);
-                $unitPrice = $priceInfo['price'];
-                $priceType = $priceInfo['price_type'];
-                $costPrice = (int) $product->cost_price;
-
-                $lineTotal = $unitPrice * $quantity;
-                $profit = ($unitPrice - $costPrice) * $quantity;
-
-                $orderItem = $order->items()->create([
-                    'product_id' => $product->id,
-                    'quantity' => $quantity,
-                    'unit_price' => $unitPrice,
-                    'cost_price' => $costPrice,
-                    'price_type' => $priceType,
-                    'discount_percent' => 0,
-                    'discount_amount' => 0,
-                    'line_total' => $lineTotal,
-                    'total_price' => $lineTotal,
-                    'profit' => $profit,
-                    'is_packed' => $isCashVanOrder,
-                    'packed_at' => $isCashVanOrder ? now() : null,
-                    'packed_by' => $isCashVanOrder ? $user->id : null,
-                    'notes' => $item['notes'] ?? null,
-                ]);
-
-                // کەمکردنەوەی ستۆکی کاڵای نوێکراوە لە کۆگا ڕاستەوخۆ بەبێ حجزکردن
-                $warehouseStock->adjustStock(
-                    -$quantity,
-                    StockTransaction::TYPE_DELIVERY,
-                    $user->id,
-                    'sales_order_item',
-                    $orderItem->id,
-                    "فرۆشتنی کاڵا لە دەستکاریکردنی پسوڵەی هاوبەش #{$order->order_number}"
-                );
-
-                $subtotal += $lineTotal;
-                $totalProfit += $profit;
-            }
-
-            $permDiscountPercent = max(0, min(100, (float) ($customer->permanent_discount ?? 0)));
-            $permDiscountAmount = 0;
-            if ($permDiscountPercent > 0) {
-                $permDiscountAmount = (int) round(($subtotal * $permDiscountPercent) / 100);
-            }
-            $amountAfterPermDiscount = max(0, $subtotal - $permDiscountAmount);
-
-            $discountType = strtoupper($data['discount_type'] ?? ($order->discount_type ?? 'PERCENT'));
-            $invoiceDiscountPercent = isset($data['discount_percent']) ? max(0, min(100, (float) $data['discount_percent'])) : max(0, min(100, (float) $order->discount_percent));
-            $invoiceDiscountAmount = 0;
-
-            if ($discountType === 'FIXED' || (isset($data['discount_amount']) && (int)$data['discount_amount'] > 0 && $invoiceDiscountPercent == 0)) {
-                $discountType = 'FIXED';
-                $fixedAmount = isset($data['discount_amount']) ? (int) $data['discount_amount'] : (int) $order->discount_amount;
-                $invoiceDiscountAmount = min($amountAfterPermDiscount, max(0, $fixedAmount));
-            } elseif ($invoiceDiscountPercent > 0) {
-                $discountType = 'PERCENT';
-                $invoiceDiscountAmount = (int) round(($amountAfterPermDiscount * $invoiceDiscountPercent) / 100);
-            }
-
-            $totalAmount = max(0, $amountAfterPermDiscount - $invoiceDiscountAmount);
-            $netTotalProfit = $totalProfit - $permDiscountAmount - $invoiceDiscountAmount;
-
-            // Increment version and save order
-            $order->update([
-                'customer_id' => $customer->id,
-                'warehouse_id' => $targetWarehouseId,
-                'notes' => $data['notes'] ?? $order->notes,
-                'subtotal' => $subtotal,
-                'permanent_discount_percent' => $permDiscountPercent,
-                'permanent_discount_amount' => $permDiscountAmount,
-                'discount_percent' => $invoiceDiscountPercent,
-                'discount_amount' => $invoiceDiscountAmount,
-                'discount_type' => $discountType,
-                'total_amount' => $totalAmount,
-                'total_profit' => $netTotalProfit,
-                'version' => $order->version + 1,
-            ]);
-
-            $requestedStatus = $data['status'] ?? $order->status;
-            if ($requestedStatus !== $order->status && !in_array($requestedStatus, [SalesOrder::STATUS_DRAFT, SalesOrder::STATUS_PACKING])) {
-                $order = $this->transitionTo($order, $requestedStatus, $user);
-            }
-
-            // تۆمارکردنی کاڵای گەڕاوە لە هەمان پسوڵە ئەگەر هەبێت
-            if (isset($data['returned_items'])) {
-                $this->syncOrderReturns($order, $data['returned_items'], $user);
-            }
-
-            return $order;
+                    return $order;
+                });
+            });
         });
 
         try {
             event(new \App\Events\SalesOrderUpdated($updatedOrder, 'update'));
-            if ($updatedOrder->status !== SalesOrder::STATUS_DRAFT) {
+            if ($updatedOrder->status !== SalesOrder::STATUS_DRAFT && $previousItemCount === 0 && $newItemCount > 0) {
                 $this->dispatchOrderNotification($updatedOrder, $user);
             }
         } catch (\Throwable $e) {
@@ -1452,44 +1687,48 @@ class SalesOrderService
      */
     public function deleteOrder(SalesOrder $order, $user): void
     {
-        $deletedOrder = DB::transaction(function () use ($order, $user) {
-            $lockedOrder = SalesOrder::lockForUpdate()->findOrFail($order->id);
+        $deletedOrder = WarehouseStock::deferBroadcasts(function () use ($order, $user) {
+            return AuditService::deferBroadcasts(function () use ($order, $user) {
+                return DB::transaction(function () use ($order, $user) {
+                    $lockedOrder = SalesOrder::lockForUpdate()->findOrFail($order->id);
 
-            // Limit deletion of completed/delivered/in-delivery orders to preserve integrity
-            if (in_array($lockedOrder->status, [SalesOrder::STATUS_IN_DELIVERY, SalesOrder::STATUS_DELIVERED])) {
-                throw ValidationException::withMessages([
-                    'status' => 'ناتوانرێت پسوڵەیەک بسڕێتەوە کە لە ڕێگەی گەیاندندایە یان گەیشتووە.'
-                ]);
-            }
+                    // Limit deletion of completed/delivered/in-delivery orders to preserve integrity
+                    if (in_array($lockedOrder->status, [SalesOrder::STATUS_IN_DELIVERY, SalesOrder::STATUS_DELIVERED])) {
+                        throw ValidationException::withMessages([
+                            'status' => 'ناتوانرێت پسوڵەیەک بسڕێتەوە کە لە ڕێگەی گەیاندندایە یان گەیشتووە.'
+                        ]);
+                    }
 
-            // گەڕاندنەوەی تەواوی ستۆکی کاڵاکان بۆ ناو کۆگا بەهۆی سڕینەوەی پسوڵە
-            $this->restoreStockForOrder($lockedOrder, $user, "گەڕاندنەوەی ستۆک بەهۆی سڕینەوەی پسوڵەی #{$lockedOrder->order_number}");
+                    // گەڕاندنەوەی تەواوی ستۆکی کاڵاکان بۆ ناو کۆگا بەهۆی سڕینەوەی پسوڵە
+                    $this->restoreStockForOrder($lockedOrder, $user, "گەڕاندنەوەی ستۆک بەهۆی سڕینەوەی پسوڵەی #{$lockedOrder->order_number}");
 
-            // Close linked purchase requirements
-            PurchaseRequirement::where('sales_order_id', $lockedOrder->id)
-                ->where('status', 'OPEN')
-                ->update(['status' => 'CLOSED']);
+                    // Close linked purchase requirements
+                    PurchaseRequirement::where('sales_order_id', $lockedOrder->id)
+                        ->where('status', 'OPEN')
+                        ->update(['status' => 'CLOSED']);
 
-            // Soft delete the order
-            $lockedOrder->delete();
+                    // Soft delete the order
+                    $lockedOrder->delete();
 
-            // Log the activity
-            app(AuditService::class)->log([
-                'action'      => 'DELETE',
-                'entity_type' => 'SalesOrder',
-                'entity_id'   => $lockedOrder->id,
-                'table_name'  => 'sales_orders',
-                'old_values'  => [
-                    'order_number' => $lockedOrder->order_number,
-                    'status'       => $lockedOrder->status,
-                    'total_amount' => $lockedOrder->total_amount,
-                ],
-                'new_values'  => [],
-                'description' => "پسوڵەی فرۆشتنی ژمارە {$lockedOrder->order_number} سڕایەوە (Soft Delete)",
-                'user'        => $user,
-            ]);
+                    // Log the activity
+                    app(AuditService::class)->log([
+                        'action'      => 'DELETE',
+                        'entity_type' => 'SalesOrder',
+                        'entity_id'   => $lockedOrder->id,
+                        'table_name'  => 'sales_orders',
+                        'old_values'  => [
+                            'order_number' => $lockedOrder->order_number,
+                            'status'       => $lockedOrder->status,
+                            'total_amount' => $lockedOrder->total_amount,
+                        ],
+                        'new_values'  => [],
+                        'description' => "پسوڵەی فرۆشتنی ژمارە {$lockedOrder->order_number} سڕایەوە (Soft Delete)",
+                        'user'        => $user,
+                    ]);
 
-            return $lockedOrder;
+                    return $lockedOrder;
+                });
+            });
         });
 
         try {
@@ -1515,7 +1754,7 @@ class SalesOrderService
      *   ١. ئەگەر کڕیارەکە نرخی تایبەتی هەبوو بۆ کاڵاکە، سەرەتا نرخی تایبەتەکەی وەردەگیرێت.
      *   ٢. ئەگەر نرخی تایبەتی نەبوو، بەپێی جۆری نرخی کڕیار یان هەڵبژێردراو دەبێت.
      */
-    protected function determineItemPriceAndType(Customer $customer, Product $product, array $data): array
+    protected function determineItemPriceAndType(Customer $customer, Product $product, array $data, ?\Illuminate\Support\Collection $specialPricesByProduct = null): array
     {
         $isManualOverride = filter_var($data['is_manual_price_type'] ?? false, FILTER_VALIDATE_BOOLEAN)
             || filter_var($data['override_price_type'] ?? false, FILTER_VALIDATE_BOOLEAN);
@@ -1531,7 +1770,9 @@ class SalesOrderService
         }
 
         // Automatic / Default: سەرەتا پشکنین بۆ نرخی تایبەتی کڕیار دەکرێت
-        $special = $customer->specialPrices()->where('product_id', $product->id)->first();
+        $special = $specialPricesByProduct !== null
+            ? $specialPricesByProduct->get($product->id)
+            : $customer->specialPrices()->where('product_id', $product->id)->first();
         if ($special) {
             return [
                 'price' => (int) $special->price,

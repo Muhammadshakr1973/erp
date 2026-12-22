@@ -56,6 +56,8 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
   bool _isSavingBatch = false;
   bool _isManualRefreshing = false;
   bool _pendingRemoteOrderSync = false;
+  bool _pendingSaveAfterCurrent = false;
+  String? _pendingSaveActionDesc;
   int _localMutationSeq = 0;
 
   // Direct Pusher subscription for currently selected order
@@ -291,8 +293,12 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
     final previousWarehouseId = _selectedOrder?.warehouseId;
     _localMutationSeq++;
     _pendingRemoteOrderSync = false;
+    _pendingSaveAfterCurrent = false;
+    _pendingSaveActionDesc = null;
     _debounceTimer?.cancel();
+    _debounceTimer = null;
     _countdownTimer?.cancel();
+    _countdownTimer = null;
     _syncActiveOrderPusherSubscription(order?.id);
 
     final Map<int, double> initialSpecialPrices = {};
@@ -714,7 +720,9 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
   void _startOrRestart10SecondDebounce({required String actionDesc}) {
     _localMutationSeq++;
     _debounceTimer?.cancel();
+    _debounceTimer = null;
     _countdownTimer?.cancel();
+    _countdownTimer = null;
 
     if (mounted) {
       setState(() {
@@ -725,6 +733,9 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) {
         timer.cancel();
+        if (identical(_countdownTimer, timer)) {
+          _countdownTimer = null;
+        }
         return;
       }
       setState(() {
@@ -733,12 +744,17 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
         } else {
           _secondsRemaining = 0;
           timer.cancel();
+          if (identical(_countdownTimer, timer)) {
+            _countdownTimer = null;
+          }
         }
       });
     });
 
     _debounceTimer = Timer(const Duration(seconds: 10), () {
+      _debounceTimer = null;
       _countdownTimer?.cancel();
+      _countdownTimer = null;
       if (mounted) {
         setState(() {
           _secondsRemaining = 0;
@@ -751,7 +767,9 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
   /// Save changes immediately without waiting for 10 seconds
   void _saveImmediately() {
     _debounceTimer?.cancel();
+    _debounceTimer = null;
     _countdownTimer?.cancel();
+    _countdownTimer = null;
     if (mounted) {
       setState(() {
         _secondsRemaining = 0;
@@ -819,7 +837,11 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
 
   void _discardFailedLocalChanges() {
     _debounceTimer?.cancel();
+    _debounceTimer = null;
     _countdownTimer?.cancel();
+    _countdownTimer = null;
+    _pendingSaveAfterCurrent = false;
+    _pendingSaveActionDesc = null;
     setState(() {
       _secondsRemaining = 0;
       _lastFailedBatch = null;
@@ -1010,8 +1032,15 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
   Future<void> _executeBatchSave({
     required String actionDesc,
     int remainingConflictRetries = 3,
+    bool isInternalRetry = false,
   }) async {
     if (_selectedOrder == null) return;
+
+    if (_isSavingBatch && !isInternalRetry) {
+      _pendingSaveAfterCurrent = true;
+      _pendingSaveActionDesc = actionDesc;
+      return;
+    }
 
     final baseOrder = _selectedOrder!;
     final orderId = baseOrder.id;
@@ -1060,6 +1089,12 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
       if (mounted) {
         final isStillSelected = _selectedOrder?.id == orderId;
         final editedMidFlight = _localMutationSeq != mutationSeqAtStart;
+        final shouldFollowUpImmediately =
+            isStillSelected && _pendingSaveAfterCurrent;
+        final followUpActionDesc = _pendingSaveActionDesc ?? actionDesc;
+        _pendingSaveAfterCurrent = false;
+        _pendingSaveActionDesc = null;
+
         setState(() {
           if (isStillSelected && updatedOrder.id > 0) {
             _selectedOrder = updatedOrder;
@@ -1070,7 +1105,9 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
         if (isStillSelected) {
           _flushPendingRemoteOrderSyncIfNeeded(orderId);
         }
-        if (isStillSelected && editedMidFlight && _debounceTimer == null) {
+        if (shouldFollowUpImmediately) {
+          unawaited(_executeBatchSave(actionDesc: followUpActionDesc));
+        } else if (isStillSelected && editedMidFlight && _debounceTimer == null) {
           _startOrRestart10SecondDebounce(actionDesc: actionDesc);
         }
       }
@@ -1141,6 +1178,7 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
                 await _executeBatchSave(
                   actionDesc: actionDesc,
                   remainingConflictRetries: remainingConflictRetries - 1,
+                  isInternalRetry: true,
                 );
                 return;
               }
@@ -1152,6 +1190,8 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
       final errorMsg = e.toString().replaceAll('Exception:', '').trim();
       if (mounted) {
         final isStillSelected = _selectedOrder?.id == orderId;
+        _pendingSaveAfterCurrent = false;
+        _pendingSaveActionDesc = null;
         setState(() {
           _isSavingBatch = false;
           if (isStillSelected) {

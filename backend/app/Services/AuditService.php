@@ -13,6 +13,50 @@ use Illuminate\Support\Facades\Log;
 
 class AuditService
 {
+    private static int $deferBroadcastDepth = 0;
+
+    private static ?AuditLog $pendingBroadcastLog = null;
+
+    /**
+     * Coalesce AuditLogCreated broadcasts within a batch operation.
+     * Every audit log row is still saved to the database; only one Pusher event is emitted after commit.
+     */
+    public static function deferBroadcasts(callable $callback): mixed
+    {
+        $isOuter = self::$deferBroadcastDepth === 0;
+        self::$deferBroadcastDepth++;
+
+        try {
+            $result = $callback();
+            if ($isOuter) {
+                $auditLog = self::$pendingBroadcastLog;
+                self::$pendingBroadcastLog = null;
+                self::$deferBroadcastDepth = 0;
+                if ($auditLog !== null) {
+                    DB::afterCommit(function () use ($auditLog) {
+                        try {
+                            event(new AuditLogCreated($auditLog));
+                        } catch (\Throwable $e) {
+                            Log::warning('AuditLogCreated broadcast failed: ' . $e->getMessage());
+                        }
+                    });
+                }
+            } else {
+                self::$deferBroadcastDepth--;
+            }
+
+            return $result;
+        } catch (\Throwable $e) {
+            if ($isOuter) {
+                self::$pendingBroadcastLog = null;
+                self::$deferBroadcastDepth = 0;
+            } else {
+                self::$deferBroadcastDepth--;
+            }
+            throw $e;
+        }
+    }
+
     /**
      * Keys containing sensitive information that must be redacted.
      */
@@ -87,13 +131,17 @@ class AuditService
         // Insert directly into audit_logs
         try {
             $auditLog = AuditLog::create($auditData);
-            DB::afterCommit(function () use ($auditLog) {
-                try {
-                    event(new AuditLogCreated($auditLog));
-                } catch (\Throwable $e) {
-                    Log::warning('AuditLogCreated broadcast failed: ' . $e->getMessage());
-                }
-            });
+            if (self::$deferBroadcastDepth > 0) {
+                self::$pendingBroadcastLog = $auditLog;
+            } else {
+                DB::afterCommit(function () use ($auditLog) {
+                    try {
+                        event(new AuditLogCreated($auditLog));
+                    } catch (\Throwable $e) {
+                        Log::warning('AuditLogCreated broadcast failed: ' . $e->getMessage());
+                    }
+                });
+            }
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::warning("Failed to record audit log: " . $e->getMessage());
             $auditLog = new AuditLog($auditData);

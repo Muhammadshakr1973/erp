@@ -82,7 +82,7 @@ class UpdateSalesOrderRequest extends FormRequest
 
             // پشکنینی ئایتمەکانی پسوڵەکە (ڕێگە بە بەتاڵبوون دەدرێت بۆ دراوتی سەرەتایی)
             'items' => ['nullable', 'array'],
-            'items.*.product_id' => ['required', 'integer', 'exists:products,id'],
+            'items.*.product_id' => ['required', 'integer'],
             'items.*.quantity' => ['required', 'numeric', 'gt:0'],
             'items.*.notes' => ['nullable', 'string'],
             'status' => ['nullable', 'string', 'in:PACKING,READY,DRAFT,CONFIRMED,IN_DELIVERY'],
@@ -91,10 +91,66 @@ class UpdateSalesOrderRequest extends FormRequest
 
             // پشکنینی کاڵا گەڕاوەکان لە هەمان پسوڵەدا
             'returned_items' => ['nullable', 'array'],
-            'returned_items.*.product_id' => ['required', 'integer', 'exists:products,id'],
+            'returned_items.*.product_id' => ['required', 'integer'],
             'returned_items.*.quantity' => ['required', 'numeric', 'gt:0'],
             'returned_items.*.unit_price' => ['nullable', 'numeric', 'min:0'],
             'returned_items.*.reason' => ['nullable', 'string', 'max:255'],
         ];
+    }
+
+    public function withValidator($validator): void
+    {
+        $validator->after(function ($validator) {
+            $items = $this->input('items');
+            $returnedItems = $this->input('returned_items');
+
+            $productIds = [];
+            if (is_array($items)) {
+                foreach ($items as $item) {
+                    if (is_array($item) && isset($item['product_id']) && is_numeric($item['product_id'])) {
+                        $productIds[] = (int) $item['product_id'];
+                    }
+                }
+            }
+            if (is_array($returnedItems)) {
+                foreach ($returnedItems as $item) {
+                    if (is_array($item) && isset($item['product_id']) && is_numeric($item['product_id'])) {
+                        $productIds[] = (int) $item['product_id'];
+                    }
+                }
+            }
+
+            $uniqueIds = array_values(array_unique($productIds));
+            if (empty($uniqueIds)) {
+                return;
+            }
+
+            $existingIds = \App\Models\Product::withTrashed()
+                ->whereIn('id', $uniqueIds)
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id)
+                ->flip();
+
+            if (is_array($items)) {
+                foreach ($items as $idx => $item) {
+                    $pid = (is_array($item) && isset($item['product_id']) && is_numeric($item['product_id']))
+                        ? (int) $item['product_id']
+                        : null;
+                    if ($pid !== null && !$existingIds->has($pid)) {
+                        $validator->errors()->add("items.{$idx}.product_id", __('validation.exists', ['attribute' => "items.{$idx}.product_id"]));
+                    }
+                }
+            }
+            if (is_array($returnedItems)) {
+                foreach ($returnedItems as $idx => $item) {
+                    $pid = (is_array($item) && isset($item['product_id']) && is_numeric($item['product_id']))
+                        ? (int) $item['product_id']
+                        : null;
+                    if ($pid !== null && !$existingIds->has($pid)) {
+                        $validator->errors()->add("returned_items.{$idx}.product_id", __('validation.exists', ['attribute' => "returned_items.{$idx}.product_id"]));
+                    }
+                }
+            }
+        });
     }
 }

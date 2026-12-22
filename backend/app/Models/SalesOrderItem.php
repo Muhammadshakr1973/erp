@@ -14,12 +14,16 @@ class SalesOrderItem extends Model
     protected static function booted()
     {
         static::creating(function ($item) {
-            $product = \App\Models\Product::find($item->product_id);
-            if (is_null($item->cost_price) || $item->cost_price === '') {
-                $item->cost_price = $product ? (int)$product->cost_price : 0;
-            }
-            if (is_null($item->unit_price) || $item->unit_price === '') {
-                $item->unit_price = $product ? (int)$product->price_n2 : 0;
+            $needsCost = is_null($item->cost_price) || $item->cost_price === '';
+            $needsPrice = is_null($item->unit_price) || $item->unit_price === '';
+            if ($needsCost || $needsPrice) {
+                $product = \App\Models\Product::find($item->product_id);
+                if ($needsCost) {
+                    $item->cost_price = $product ? (int)$product->cost_price : 0;
+                }
+                if ($needsPrice) {
+                    $item->unit_price = $product ? (int)$product->price_n2 : 0;
+                }
             }
             if (empty($item->line_total)) {
                 $item->line_total = $item->quantity * $item->unit_price;

@@ -13,6 +13,71 @@ class WarehouseStock extends Model
     protected $table = 'warehouse_stock';
     protected $fillable = ['warehouse_id', 'product_id', 'quantity', 'reserved_quantity', 'min_stock_level', 'max_stock_level', 'average_cost'];
     protected $casts = ['quantity' => 'float', 'reserved_quantity' => 'float', 'min_stock_level' => 'float'];
+
+    private static int $deferBroadcastDepth = 0;
+
+    /** @var array<int, bool> */
+    private static array $deferredProductIds = [];
+
+    /**
+     * Coalesce ProductStockUpdated broadcasts within a batch operation.
+     * Each unique changed product is broadcast once after the callback succeeds (and any outer DB transaction commits).
+     * If the callback throws, queued broadcasts are discarded.
+     */
+    public static function deferBroadcasts(callable $callback): mixed
+    {
+        $isOuter = self::$deferBroadcastDepth === 0;
+        self::$deferBroadcastDepth++;
+
+        try {
+            $result = $callback();
+            if ($isOuter) {
+                $productIds = array_keys(self::$deferredProductIds);
+                self::$deferredProductIds = [];
+                self::$deferBroadcastDepth = 0;
+                if (!empty($productIds)) {
+                    DB::afterCommit(function () use ($productIds) {
+                        foreach ($productIds as $pid) {
+                            try {
+                                event(new \App\Events\ProductStockUpdated(null, 'stock_change', (int) $pid));
+                            } catch (\Throwable $e) {
+                                \Illuminate\Support\Facades\Log::warning("Broadcasting ProductStockUpdated failed: " . $e->getMessage());
+                            }
+                        }
+                    });
+                }
+            } else {
+                self::$deferBroadcastDepth--;
+            }
+
+            return $result;
+        } catch (\Throwable $e) {
+            if ($isOuter) {
+                self::$deferredProductIds = [];
+                self::$deferBroadcastDepth = 0;
+            } else {
+                self::$deferBroadcastDepth--;
+            }
+            throw $e;
+        }
+    }
+
+    private static function queueOrBroadcastStockUpdated(int $productId): void
+    {
+        if (self::$deferBroadcastDepth > 0) {
+            self::$deferredProductIds[$productId] = true;
+            return;
+        }
+
+        DB::afterCommit(function () use ($productId) {
+            try {
+                event(new \App\Events\ProductStockUpdated(null, 'stock_change', $productId));
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning("Broadcasting ProductStockUpdated failed: " . $e->getMessage());
+            }
+        });
+    }
+
     public static function booted()
     {
         static::saved(function (WarehouseStock $stock) {
@@ -168,14 +233,7 @@ class WarehouseStock extends Model
                 $userId
             );
 
-            $productId = (int) $locked->product_id;
-            DB::afterCommit(function () use ($productId) {
-                try {
-                    event(new \App\Events\ProductStockUpdated(null, 'stock_change', $productId));
-                } catch (\Throwable $e) {
-                    \Illuminate\Support\Facades\Log::warning("Broadcasting ProductStockUpdated failed: " . $e->getMessage());
-                }
-            });
+            self::queueOrBroadcastStockUpdated((int) $locked->product_id);
 
             return $transaction;
         });
@@ -236,14 +294,7 @@ class WarehouseStock extends Model
                 $userId
             );
 
-            $productId = (int) $locked->product_id;
-            DB::afterCommit(function () use ($productId) {
-                try {
-                    event(new \App\Events\ProductStockUpdated(null, 'stock_change', $productId));
-                } catch (\Throwable $e) {
-                    \Illuminate\Support\Facades\Log::warning("Broadcasting ProductStockUpdated failed: " . $e->getMessage());
-                }
-            });
+            self::queueOrBroadcastStockUpdated((int) $locked->product_id);
 
             return $transaction;
         });
@@ -287,14 +338,7 @@ class WarehouseStock extends Model
                     $userId
                 );
 
-                $productId = (int) $locked->product_id;
-                DB::afterCommit(function () use ($productId) {
-                    try {
-                        event(new \App\Events\ProductStockUpdated(null, 'stock_change', $productId));
-                    } catch (\Throwable $e) {
-                        \Illuminate\Support\Facades\Log::warning("Broadcasting ProductStockUpdated failed: " . $e->getMessage());
-                    }
-                });
+                self::queueOrBroadcastStockUpdated((int) $locked->product_id);
 
                 return $transaction;
             }
