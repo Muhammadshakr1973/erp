@@ -39,6 +39,9 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
   String _selectedPriceTier = 'N3'; // Default 'N3' ('ن٣') as requested
   bool _isManualPriceTierOverride = false;
   Map<int, double> _customerSpecialPrices = {};
+  static const int _outOfStockCategoryId = -2;
+  static const String _outOfStockCategoryName = 'بەردەست نین';
+
   // null override -> defaults to whether category has any product in stock
   final Map<int, bool> _categoryExpandedOverrides = {};
   String _searchQuery = '';
@@ -1768,6 +1771,9 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
       Color(0xFF14B8A6), // Teal
       Color(0xFFA855F7), // Light Purple
     ];
+    if (categoryId == _outOfStockCategoryId) {
+      return isDark ? const Color(0xFFEF4444) : const Color(0xFFDC2626);
+    }
     if (categoryId == null || categoryId <= 0) {
       return isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8);
     }
@@ -1952,14 +1958,17 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
       return true;
     }).toList();
 
-    // Group products by Category ID
+    // Group available products by Category ID, and unavailable products into the bottom category
     final Map<int?, List<ProductModel>> groupedByCat = {};
     for (final p in displayableProducts) {
-      final normalizedCatId = (p.categoryId != null &&
-              p.categoryId! > 0 &&
-              (categories.isEmpty || categoryMap.containsKey(p.categoryId)))
-          ? p.categoryId
-          : null;
+      final bool isAvailable = _hasAvailableStock(p, variantsByParent);
+      final normalizedCatId = !isAvailable
+          ? _outOfStockCategoryId
+          : (p.categoryId != null &&
+                  p.categoryId! > 0 &&
+                  (categories.isEmpty || categoryMap.containsKey(p.categoryId)))
+              ? p.categoryId
+              : null;
       groupedByCat.putIfAbsent(normalizedCatId, () => []).add(p);
     }
 
@@ -1970,9 +1979,12 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
       );
     }
 
-    // Sort category groups by category name (with uncategorized last)
+    // Sort category groups by category name (uncategorized near bottom, out-of-stock always last)
     final sortedCatKeys = groupedByCat.keys.toList()
       ..sort((a, b) {
+        if (a == b) return 0;
+        if (a == _outOfStockCategoryId) return 1;
+        if (b == _outOfStockCategoryId) return -1;
         if (a == null || a <= 0) return 1;
         if (b == null || b <= 0) return -1;
         final nameA = categoryMap[a] ?? '';
@@ -1983,23 +1995,8 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
     // Determine whether each category has at least one product available in stock
     final Map<int, bool> categoryHasStockMap = {};
     for (final catId in sortedCatKeys) {
-      final productsInGroup = groupedByCat[catId]!;
-      bool hasStock = false;
-      for (final product in productsInGroup) {
-        if (product.isParent) {
-          final variants =
-              variantsByParent[product.id] ?? const <ProductModel>[];
-          if (variants.any((v) => _getProductAvailableStock(v) > 0)) {
-            hasStock = true;
-            break;
-          }
-        } else {
-          if (_getProductAvailableStock(product) > 0) {
-            hasStock = true;
-            break;
-          }
-        }
-      }
+      final hasStock = catId != _outOfStockCategoryId &&
+          groupedByCat[catId]!.any((p) => _hasAvailableStock(p, variantsByParent));
       categoryHasStockMap[_categoryKey(catId)] = hasStock;
     }
 
@@ -2084,9 +2081,7 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
                           itemBuilder: (context, catIndex) {
                             final catId = sortedCatKeys[catIndex];
                             final productsInGroup = groupedByCat[catId]!;
-                            final catName = (catId != null && categoryMap.containsKey(catId))
-                                ? categoryMap[catId]!
-                                : 'بێ جۆر';
+                            final catName = _getCategoryDisplayName(catId, categoryMap);
                             final frameColor = _getCategoryColor(catId, catIndex, isDark);
                             final isExpanded = _isCategoryExpanded(catId, categoryHasStockMap);
                             final hasStock = categoryHasStockMap[_categoryKey(catId)] ?? true;
@@ -2170,7 +2165,9 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
                                                     shape: BoxShape.circle,
                                                   ),
                                                   child: Icon(
-                                                    Icons.category_rounded,
+                                                    catId == _outOfStockCategoryId
+                                                        ? Icons.inventory_2_outlined
+                                                        : Icons.category_rounded,
                                                     size: 18,
                                                     color: frameColor,
                                                   ),
@@ -2819,8 +2816,32 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
     return const SizedBox.shrink();
   }
 
-  int _categoryKey(int? categoryId) =>
-      (categoryId != null && categoryId > 0) ? categoryId : -1;
+  int _categoryKey(int? categoryId) {
+    if (categoryId == _outOfStockCategoryId) return _outOfStockCategoryId;
+    return (categoryId != null && categoryId > 0) ? categoryId : -1;
+  }
+
+  String _getCategoryDisplayName(
+    int? categoryId,
+    Map<int, String> categoryMap,
+  ) {
+    if (categoryId == _outOfStockCategoryId) return _outOfStockCategoryName;
+    if (categoryId != null && categoryMap.containsKey(categoryId)) {
+      return categoryMap[categoryId]!;
+    }
+    return 'بێ جۆر';
+  }
+
+  bool _hasAvailableStock(
+    ProductModel product,
+    Map<int, List<ProductModel>> variantsByParent,
+  ) {
+    if (product.isParent) {
+      final variants = variantsByParent[product.id] ?? const <ProductModel>[];
+      return variants.any((v) => _getProductAvailableStock(v) > 0);
+    }
+    return _getProductAvailableStock(product) > 0;
+  }
 
   bool _isCategoryExpanded(
     int? categoryId,
@@ -2858,6 +2879,8 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
         .where((cat) => (groupedByCat[cat.id]?.isNotEmpty ?? false))
         .toList();
     final bool hasUncategorized = groupedByCat[null]?.isNotEmpty ?? false;
+    final bool hasOutOfStock =
+        groupedByCat[_outOfStockCategoryId]?.isNotEmpty ?? false;
 
     final visibleCategoryKeys = sortedCatKeys.map(_categoryKey).toList();
     final bool allChecked = visibleCategoryKeys.isNotEmpty &&
@@ -2886,10 +2909,7 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
           (catId) => _isCategoryExpanded(catId, categoryHasStockMap),
           orElse: () => null,
         );
-        currentCategoryName =
-            (activeCatId != null && categoryMap.containsKey(activeCatId))
-                ? categoryMap[activeCatId]!
-                : 'بێ جۆر';
+        currentCategoryName = _getCategoryDisplayName(activeCatId, categoryMap);
       } else {
         currentCategoryName = '$checkedCatCount کاتیگۆری دیاریکراو';
       }
@@ -3043,6 +3063,19 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
                     label: 'بێ جۆر',
                     isChecked: _isCategoryExpanded(null, categoryHasStockMap),
                     onTap: () => _toggleCategoryExpanded(null, categoryHasStockMap),
+                  ),
+                if (hasOutOfStock)
+                  _buildCategoryCheckboxChip(
+                    context,
+                    label: _outOfStockCategoryName,
+                    isChecked: _isCategoryExpanded(
+                      _outOfStockCategoryId,
+                      categoryHasStockMap,
+                    ),
+                    onTap: () => _toggleCategoryExpanded(
+                      _outOfStockCategoryId,
+                      categoryHasStockMap,
+                    ),
                   ),
               ],
             ),
