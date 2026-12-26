@@ -2226,50 +2226,41 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
                                     ),
 
                                     // Product Grid inside category frame (always 100% opacity)
-                                    AnimatedSize(
-                                      duration: const Duration(milliseconds: 220),
-                                      curve: Curves.easeInOut,
-                                      alignment: Alignment.topCenter,
-                                      child: isExpanded
-                                          ? Padding(
-                                              padding: const EdgeInsets.all(10),
-                                              child: GridView.builder(
-                                                shrinkWrap: true,
-                                                physics:
-                                                    const NeverScrollableScrollPhysics(),
-                                                gridDelegate:
-                                                    SliverGridDelegateWithFixedCrossAxisCount(
-                                                  crossAxisCount: crossAxisCount,
-                                                  childAspectRatio: 0.68,
-                                                  crossAxisSpacing: 10,
-                                                  mainAxisSpacing: 10,
-                                                ),
-                                                itemCount: productsInGroup.length,
-                                                itemBuilder: (context, index) {
-                                                  final product = productsInGroup[index];
-                                                  final variants = product.isParent
-                                                      ? (variantsByParent[product.id] ?? const <ProductModel>[])
-                                                      : const <ProductModel>[];
-                                                  final qtyInCart = product.isParent
-                                                      ? variants.fold<double>(0, (sum, v) => sum + (_orderCart[v.id] ?? 0.0))
-                                                      : (_orderCart[product.id] ?? 0.0);
-                                                  return _buildProductCard(
-                                                    context,
-                                                    key: ValueKey(product.id),
-                                                    product: product,
-                                                    variants: variants,
-                                                    quantity: qtyInCart,
-                                                    user: authUser,
-                                                    warehouseId: salesWarehouseId,
-                                                  );
-                                                },
-                                              ),
-                                            )
-                                          : const SizedBox(
-                                              width: double.infinity,
-                                              height: 0,
-                                            ),
-                                    ),
+                                    if (isExpanded)
+                                      Padding(
+                                        padding: const EdgeInsets.all(10),
+                                        child: GridView.builder(
+                                          shrinkWrap: true,
+                                          physics:
+                                              const NeverScrollableScrollPhysics(),
+                                          gridDelegate:
+                                              SliverGridDelegateWithFixedCrossAxisCount(
+                                            crossAxisCount: crossAxisCount,
+                                            childAspectRatio: 0.68,
+                                            crossAxisSpacing: 10,
+                                            mainAxisSpacing: 10,
+                                          ),
+                                          itemCount: productsInGroup.length,
+                                          itemBuilder: (context, index) {
+                                            final product = productsInGroup[index];
+                                            final variants = product.isParent
+                                                ? (variantsByParent[product.id] ?? const <ProductModel>[])
+                                                : const <ProductModel>[];
+                                            final qtyInCart = product.isParent
+                                                ? variants.fold<double>(0, (sum, v) => sum + (_orderCart[v.id] ?? 0.0))
+                                                : (_orderCart[product.id] ?? 0.0);
+                                            return _buildProductCard(
+                                              context,
+                                              key: ValueKey(product.id),
+                                              product: product,
+                                              variants: variants,
+                                              quantity: qtyInCart,
+                                              user: authUser,
+                                              warehouseId: salesWarehouseId,
+                                            );
+                                          },
+                                        ),
+                                      ),
                                   ],
                                 ),
                               ),
@@ -3198,9 +3189,7 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
     final bool canDecrement = quantity > 0;
     final bool isInSelectedOrder = _selectedOrder != null && quantity > 0;
 
-    // Keep product cards and product images at full 100% opacity
     final bool isStockDepleted = isOutOfStock || isLimitReached;
-    const double cardOpacity = 1.0;
 
     final Color borderColor = isStockDepleted
         ? (isDark ? const Color(0xFFFE3F30) : const Color(0xFFE53935))
@@ -3246,12 +3235,9 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
             ),
         ],
       ),
-      child: AnimatedOpacity(
-        opacity: cardOpacity,
-        duration: const Duration(milliseconds: 200),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
             // 1. PRODUCT IMAGE
             Expanded(
               child: ClipRRect(
@@ -3584,8 +3570,7 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
                 ],
               ),
             ),
-          ],
-        ),
+        ],
       ),
     );
   }
