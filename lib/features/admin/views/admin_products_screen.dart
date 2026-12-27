@@ -527,9 +527,10 @@ class _AdminProductsScreenState extends ConsumerState<AdminProductsScreen> {
       appBar: AppBar(
         leading: GardiAppBarLeading(
           onRefresh: () async {
-            ref.invalidate(productsListProvider);
             ref.invalidate(categoriesListProvider);
-            await ref.read(productsListProvider.future);
+            await ref
+                .read(productsListProvider.notifier)
+                .refreshProductsSilently();
           },
         ),
         title: const Text('کاڵاکان و کۆگا', style: AppTextStyles.h2),

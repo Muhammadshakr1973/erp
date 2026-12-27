@@ -3027,13 +3027,14 @@ class _CreateOrderScreenState extends ConsumerState<CreateOrderScreen> {
         leading: GardiAppBarLeading(
           showBackButton: true,
           onRefresh: () async {
-            ref.invalidate(productsListProvider);
             ref.invalidate(customerListProvider);
             final customerId = _selectedCustomer?.id;
             if (customerId != null) {
               await _fetchSpecialPricesForCustomer(customerId);
             }
-            await ref.read(productsListProvider.future);
+            await ref
+                .read(productsListProvider.notifier)
+                .refreshProductsSilently();
           },
         ),
         titleSpacing: 0,

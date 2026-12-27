@@ -1357,10 +1357,11 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                         child: GardiRefreshLogo(
                           size: 34,
                           onRefresh: () async {
-                            ref.invalidate(productsListProvider);
                             ref.invalidate(suppliersListProvider);
                             ref.invalidate(warehouseListProvider);
-                            await ref.read(productsListProvider.future);
+                            await ref
+                                .read(productsListProvider.notifier)
+                                .refreshProductsSilently();
                           },
                         ),
                       ),
