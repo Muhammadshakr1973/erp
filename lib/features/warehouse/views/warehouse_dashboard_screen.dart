@@ -7,6 +7,7 @@ import '../../../core/components/app_card.dart';
 import '../../../core/components/app_button.dart';
 import '../../../core/components/status_badge.dart';
 import '../../../core/components/error_state.dart';
+import '../../../core/components/gardi_logo.dart';
 import '../../../core/components/loading_skeleton.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_icons.dart';
@@ -34,6 +35,14 @@ class WarehouseDashboardScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
+        leading: GardiAppBarLeading(
+          onRefresh: () async {
+            ref.invalidate(warehouseDashboardProvider);
+            ref.invalidate(readyOrdersForDeliveryProvider);
+            ref.invalidate(warehouseListProvider);
+            await ref.read(warehouseDashboardProvider.future);
+          },
+        ),
         title: warehousesAsync.when(
           data: (warehouses) {
             final activeWarehouse = warehouses.firstWhere(

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/components/app_card.dart';
 import '../../../../core/components/app_button.dart';
 import '../../../../core/components/error_state.dart';
+import '../../../../core/components/gardi_logo.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_text_styles.dart';
@@ -198,6 +199,16 @@ class _PaymentsHistoryReportScreenState
 
     return Scaffold(
       appBar: AppBar(
+        leadingWidth: GardiAppBarLeading.backWithLogoWidth,
+        leading: GardiAppBarLeading(
+          showBackButton: true,
+          onRefresh: () async {
+            ref.invalidate(paymentsHistoryReportProvider(_filters));
+            ref.invalidate(customerListProvider);
+            ref.invalidate(suppliersListProvider);
+            await ref.read(paymentsHistoryReportProvider(_filters).future);
+          },
+        ),
         title: const Text('ڕاپۆرتی مێژووی پارەدان', style: AppTextStyles.h2),
       ),
       body: Padding(

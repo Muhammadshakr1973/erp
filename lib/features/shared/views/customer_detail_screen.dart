@@ -11,6 +11,7 @@ import '../../../core/components/app_card.dart';
 import '../../../core/components/app_text_field.dart';
 import '../../../core/components/app_snackbar.dart';
 import '../../../core/components/error_state.dart';
+import '../../../core/components/gardi_logo.dart';
 import '../../../core/components/status_badge.dart';
 import '../../../core/components/customer_avatar.dart';
 import '../../../core/theme/app_colors.dart';
@@ -296,6 +297,18 @@ class _CustomerDetailScreenState extends ConsumerState<CustomerDetailScreen> {
       length: 3,
       child: Scaffold(
         appBar: AppBar(
+          leadingWidth: GardiAppBarLeading.backWithLogoWidth,
+          leading: GardiAppBarLeading(
+            showBackButton: true,
+            onRefresh: () async {
+              ref.invalidate(singleCustomerProvider(customerIdInt));
+              await ref
+                  .read(customerLedgerProvider(_ledgerFilters).notifier)
+                  .refreshSilently();
+              await ref.read(ordersListProvider.notifier).refreshSilently();
+              await ref.read(singleCustomerProvider(customerIdInt).future);
+            },
+          ),
           title: const Text('زانیاری کڕیار', style: AppTextStyles.h2),
           actions: [
             customerAsync.maybeWhen(

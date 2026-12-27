@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/components/app_card.dart';
 import '../../../core/components/error_state.dart';
+import '../../../core/components/gardi_logo.dart';
 import '../../../core/components/status_badge.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_icons.dart';
@@ -26,6 +27,10 @@ class SalesmanOrdersScreen extends ConsumerWidget {
       length: 2,
       child: Scaffold(
         appBar: AppBar(
+          leading: GardiAppBarLeading(
+            onRefresh: () =>
+                ref.read(ordersListProvider.notifier).refreshSilently(),
+          ),
           title: const Text('پسوڵەکانی من', style: AppTextStyles.h2),
           actions: [
             IconButton(

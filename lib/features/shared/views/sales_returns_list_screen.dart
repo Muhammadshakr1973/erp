@@ -6,6 +6,7 @@ import '../../../core/components/app_card.dart';
 import '../../../core/components/kurdish_context_menu.dart';
 import '../../../core/components/empty_state.dart';
 import '../../../core/components/error_state.dart';
+import '../../../core/components/gardi_logo.dart';
 import '../../../core/components/status_badge.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -38,6 +39,14 @@ class _SalesReturnsListScreenState
 
     return Scaffold(
       appBar: AppBar(
+        leadingWidth: GardiAppBarLeading.backWithLogoWidth,
+        leading: GardiAppBarLeading(
+          showBackButton: true,
+          onRefresh: () async {
+            ref.invalidate(salesReturnsListProvider);
+            await ref.read(salesReturnsListProvider.future);
+          },
+        ),
         title: const Text('کاڵا گەڕێندراوەکان', style: AppTextStyles.h2),
       ),
       body: RefreshIndicator(

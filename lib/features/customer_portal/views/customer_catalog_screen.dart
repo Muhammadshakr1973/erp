@@ -410,7 +410,20 @@ class _CustomerCatalogScreenState extends ConsumerState<CustomerCatalogScreen> {
               ),
               child: Row(
                 children: [
-                  CustomerProfileMenuButton(onLogout: widget.onLogout),
+                  CustomerProfileMenuButton(
+                    onLogout: widget.onLogout,
+                    onRefresh: () async {
+                      ref.invalidate(categoriesListProvider);
+                      await Future.wait([
+                        ref
+                            .read(productsListProvider.notifier)
+                            .refreshProductsSilently(),
+                        ref
+                            .read(authProvider.notifier)
+                            .refreshCurrentUserSilently(),
+                      ]);
+                    },
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: TextField(

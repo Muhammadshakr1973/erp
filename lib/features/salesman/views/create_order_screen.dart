@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/components/app_text_field.dart';
 import '../../../core/components/app_snackbar.dart';
 import '../../../core/components/camera_barcode_scanner.dart';
+import '../../../core/components/gardi_logo.dart';
 import '../../../core/components/permission_guard.dart';
 import '../../../core/utils/notification_sound_service.dart';
 import '../../../core/theme/app_colors.dart';
@@ -3022,6 +3023,19 @@ class _CreateOrderScreenState extends ConsumerState<CreateOrderScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        leadingWidth: GardiAppBarLeading.backWithLogoWidth,
+        leading: GardiAppBarLeading(
+          showBackButton: true,
+          onRefresh: () async {
+            ref.invalidate(productsListProvider);
+            ref.invalidate(customerListProvider);
+            final customerId = _selectedCustomer?.id;
+            if (customerId != null) {
+              await _fetchSpecialPricesForCustomer(customerId);
+            }
+            await ref.read(productsListProvider.future);
+          },
+        ),
         titleSpacing: 0,
         centerTitle: false,
         title: Padding(

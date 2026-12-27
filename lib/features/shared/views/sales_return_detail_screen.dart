@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/components/app_card.dart';
 import '../../../core/components/empty_state.dart';
 import '../../../core/components/error_state.dart';
+import '../../../core/components/gardi_logo.dart';
 import '../../../core/components/status_badge.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -30,6 +31,14 @@ class SalesReturnDetailScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
+        leadingWidth: GardiAppBarLeading.backWithLogoWidth,
+        leading: GardiAppBarLeading(
+          showBackButton: true,
+          onRefresh: () async {
+            ref.invalidate(singleSalesReturnProvider(returnId));
+            await ref.read(singleSalesReturnProvider(returnId).future);
+          },
+        ),
         title: Text('گەڕاندنەوەی #$returnId', style: AppTextStyles.h2),
         actions: [
           if (returnForReceipt is Map)

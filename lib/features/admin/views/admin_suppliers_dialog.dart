@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/components/app_card.dart';
 import '../../../core/components/app_dialog.dart';
 import '../../../core/components/app_snackbar.dart';
+import '../../../core/components/gardi_logo.dart';
 import '../../../core/components/permission_guard.dart';
 import '../../../core/theme/app_breakpoints.dart';
 import '../../../core/theme/app_colors.dart';
@@ -300,6 +301,12 @@ class _AdminSuppliersFullscreenDialogState
       child: Scaffold(
         appBar: AppBar(
           automaticallyImplyLeading: false,
+          leading: GardiAppBarLeading(
+            onRefresh: () async {
+              ref.invalidate(suppliersListProvider);
+              await ref.read(suppliersListProvider.future);
+            },
+          ),
           title: const Text(
             'کۆمپانیاکان',
             style: AppTextStyles.h2,

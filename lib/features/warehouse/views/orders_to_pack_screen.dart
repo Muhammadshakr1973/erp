@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/components/app_card.dart';
 import '../../../core/components/empty_state.dart';
 import '../../../core/components/error_state.dart';
+import '../../../core/components/gardi_logo.dart';
 import '../../../core/components/status_badge.dart';
 import '../../../core/theme/app_icons.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -23,8 +24,20 @@ class OrdersToPackScreen extends ConsumerWidget {
     final warehousesAsync = ref.watch(warehouseListProvider);
     final activeWarehouseId = ref.watch(activeWarehouseIdProvider);
 
+    final showBack = ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
+
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leadingWidth: showBack ? GardiAppBarLeading.backWithLogoWidth : null,
+        leading: GardiAppBarLeading(
+          showBackButton: showBack,
+          onRefresh: () async {
+            ref.invalidate(ordersToPackProvider);
+            ref.invalidate(warehouseListProvider);
+            await ref.read(ordersToPackProvider.future);
+          },
+        ),
         title: warehousesAsync.when(
           data: (warehouses) {
             final activeWarehouse = warehouses.firstWhere(

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/components/notification_badge_button.dart';
 import '../../../core/components/app_card.dart';
+import '../../../core/components/gardi_logo.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_icons.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -27,6 +28,12 @@ class _DriverDashboardScreenState extends ConsumerState<DriverDashboardScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: GardiAppBarLeading(
+          onRefresh: () async {
+            ref.invalidate(driverTripsProvider);
+            await ref.read(driverTripsProvider.future);
+          },
+        ),
         title: const Text('سڵاو، شۆفێر', style: AppTextStyles.h2),
         actions: [
           const NotificationBadgeButton(),

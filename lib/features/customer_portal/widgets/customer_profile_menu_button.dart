@@ -11,11 +11,13 @@ import '../../auth/providers/auth_provider.dart';
 
 class CustomerProfileMenuButton extends ConsumerStatefulWidget {
   final VoidCallback onLogout;
+  final Future<void> Function()? onRefresh;
   final double logoHeight;
 
   const CustomerProfileMenuButton({
     super.key,
     required this.onLogout,
+    this.onRefresh,
     this.logoHeight = 32,
   });
 
@@ -59,6 +61,62 @@ class _CustomerProfileMenuButtonState
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+
+    if (widget.onRefresh != null) {
+      return Material(
+        key: _anchorKey,
+        color: _isOpen
+            ? AppColors.primary.withValues(alpha: isDark ? 0.2 : 0.1)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: _isOpen
+                  ? AppColors.primary.withValues(alpha: 0.5)
+                  : (isDark
+                      ? Colors.white.withValues(alpha: 0.08)
+                      : Colors.grey.shade200),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              GardiRefreshLogo(
+                size: widget.logoHeight,
+                onRefresh: widget.onRefresh,
+              ),
+              Tooltip(
+                message: 'پڕۆفایڵی هەژمار',
+                child: InkWell(
+                  onTap: _openDropdown,
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 2,
+                      vertical: 6,
+                    ),
+                    child: AnimatedRotation(
+                      turns: _isOpen ? 0.5 : 0.0,
+                      duration: const Duration(milliseconds: 180),
+                      child: Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 18,
+                        color: _isOpen
+                            ? AppColors.primary
+                            : theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     return Tooltip(
       message: 'پڕۆفایڵی هەژمار',

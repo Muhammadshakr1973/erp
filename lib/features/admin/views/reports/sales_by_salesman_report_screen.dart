@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/components/app_card.dart';
 import '../../../../core/components/app_button.dart';
 import '../../../../core/components/error_state.dart';
+import '../../../../core/components/gardi_logo.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_text_styles.dart';
@@ -91,6 +92,14 @@ class _SalesBySalesmanReportScreenState
 
     return Scaffold(
       appBar: AppBar(
+        leadingWidth: GardiAppBarLeading.backWithLogoWidth,
+        leading: GardiAppBarLeading(
+          showBackButton: true,
+          onRefresh: () async {
+            ref.invalidate(salesBySalesmanReportProvider(_filters));
+            await ref.read(salesBySalesmanReportProvider(_filters).future);
+          },
+        ),
         title: const Text('فرۆشتن بەپێی مەندوب', style: AppTextStyles.h2),
       ),
       body: SingleChildScrollView(

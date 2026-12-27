@@ -9,6 +9,7 @@ import '../../../core/components/app_button.dart';
 import '../../../core/components/app_text_field.dart';
 import '../../../core/components/app_snackbar.dart';
 import '../../../core/components/error_state.dart';
+import '../../../core/components/gardi_logo.dart';
 import '../../../core/components/customer_avatar.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -201,6 +202,14 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: GardiAppBarLeading(
+          onRefresh: () async {
+            ref.invalidate(userAdminProvider);
+            ref.invalidate(warehouseListProvider);
+            ref.invalidate(routeListProvider);
+            await ref.read(userAdminProvider.future);
+          },
+        ),
         title: const Text('بەکارهێنەرانی سیستەم', style: AppTextStyles.h1),
         actions: [
           usersAsync.when(

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/auth/providers/auth_provider.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
+import 'gardi_logo.dart';
 
 class PermissionGuard extends ConsumerWidget {
   final String permission;
@@ -34,6 +35,12 @@ class PermissionGuard extends ConsumerWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
+      appBar: AppBar(
+        leading: GardiAppBarLeading(
+          onRefresh: () =>
+              ref.read(authProvider.notifier).refreshCurrentUserSilently(),
+        ),
+      ),
       body: SafeArea(
         child: Center(
           child: Padding(

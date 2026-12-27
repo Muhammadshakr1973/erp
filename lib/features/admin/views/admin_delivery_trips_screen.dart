@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/components/app_card.dart';
 import '../../../core/components/app_button.dart';
+import '../../../core/components/gardi_logo.dart';
 import '../../../core/components/status_badge.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -64,6 +65,14 @@ class AdminDeliveryTripsScreen extends ConsumerWidget {
     return Scaffold(
       backgroundColor: theme.colorScheme.surface,
       appBar: AppBar(
+        leadingWidth: GardiAppBarLeading.backWithLogoWidth,
+        leading: GardiAppBarLeading(
+          showBackButton: true,
+          onRefresh: () async {
+            ref.invalidate(driverTripsProvider);
+            await ref.read(driverTripsProvider.future);
+          },
+        ),
         title: const Text('گەشتەکانی گەیاندن', style: AppTextStyles.h2),
         actions: [
           IconButton(

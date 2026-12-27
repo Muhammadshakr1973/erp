@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/components/app_card.dart';
+import '../../../core/components/gardi_logo.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_icons.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -20,7 +21,10 @@ class AdminReportsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('ڕاپۆرتەکان', style: AppTextStyles.h2)),
+      appBar: AppBar(
+        leading: const GardiAppBarLeading(),
+        title: const Text('ڕاپۆرتەکان', style: AppTextStyles.h2),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.screenHorizontal),
         children: [

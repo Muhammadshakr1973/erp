@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/components/app_button.dart';
 import '../../../core/components/app_card.dart';
 import '../../../core/components/customer_avatar.dart';
+import '../../../core/components/gardi_logo.dart';
 import '../../../core/theme/app_icons.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
@@ -19,8 +20,19 @@ class ProfileScreen extends ConsumerWidget {
     final user = ref.watch(authProvider).user;
     final theme = Theme.of(context);
 
+    final showBack = ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
+
     return Scaffold(
-      appBar: AppBar(title: const Text('پڕۆفایل', style: AppTextStyles.h2)),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leadingWidth: showBack ? GardiAppBarLeading.backWithLogoWidth : null,
+        leading: GardiAppBarLeading(
+          showBackButton: showBack,
+          onRefresh: () =>
+              ref.read(authProvider.notifier).refreshCurrentUserSilently(),
+        ),
+        title: const Text('پڕۆفایل', style: AppTextStyles.h2),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.screenHorizontal),
         children: [

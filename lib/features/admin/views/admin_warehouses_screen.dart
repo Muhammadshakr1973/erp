@@ -5,6 +5,7 @@ import '../../../core/components/app_card.dart';
 import '../../../core/components/app_text_field.dart';
 import '../../../core/components/empty_state.dart';
 import '../../../core/components/error_state.dart';
+import '../../../core/components/gardi_logo.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
@@ -678,6 +679,14 @@ class _AdminWarehousesScreenState extends ConsumerState<AdminWarehousesScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        leadingWidth: GardiAppBarLeading.backWithLogoWidth,
+        leading: GardiAppBarLeading(
+          showBackButton: true,
+          onRefresh: () async {
+            ref.invalidate(warehouseListProvider);
+            await ref.read(warehouseListProvider.future);
+          },
+        ),
         title: const Text('بەڕێوەبردنی کۆگاکان', style: AppTextStyles.h2),
         actions: [
           IconButton(

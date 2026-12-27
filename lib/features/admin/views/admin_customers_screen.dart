@@ -2,6 +2,8 @@ import 'package:pos_app/core/utils/formatters.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/components/gardi_logo.dart';
+
 import '../../../core/components/app_card.dart';
 import '../../../core/components/app_button.dart';
 import '../../../core/components/customer_avatar.dart';
@@ -189,6 +191,14 @@ class _AdminCustomersScreenState extends ConsumerState<AdminCustomersScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: GardiAppBarLeading(
+          onRefresh: () async {
+            ref.invalidate(routeListProvider);
+            await ref
+                .read(filteredCustomerListProvider(filters).notifier)
+                .refreshSilently();
+          },
+        ),
         title: const Text('لیستی کڕیارەکان', style: AppTextStyles.h2),
         actions: [
           IconButton(

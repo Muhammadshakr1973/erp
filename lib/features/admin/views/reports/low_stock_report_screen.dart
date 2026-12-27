@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/components/app_card.dart';
 import '../../../../core/components/app_button.dart';
 import '../../../../core/components/error_state.dart';
+import '../../../../core/components/gardi_logo.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_text_styles.dart';
@@ -51,6 +52,15 @@ class _LowStockReportScreenState extends ConsumerState<LowStockReportScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        leadingWidth: GardiAppBarLeading.backWithLogoWidth,
+        leading: GardiAppBarLeading(
+          showBackButton: true,
+          onRefresh: () async {
+            ref.invalidate(lowStockReportProvider(_filters));
+            ref.invalidate(warehouseListProvider);
+            await ref.read(lowStockReportProvider(_filters).future);
+          },
+        ),
         title: const Text(
           'کاڵا کەمبووەکان (Low Stock)',
           style: AppTextStyles.h2,

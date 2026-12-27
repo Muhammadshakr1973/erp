@@ -49,36 +49,140 @@ class GardiLogo extends StatelessWidget {
   }
 }
 
-/// Reusable AppBar leading widget displaying Gardi Logo with optional back button
+/// Clickable Gardi Company logo that runs a refresh callback and shows a spinner while refreshing
+class GardiRefreshLogo extends StatefulWidget {
+  final Future<void> Function()? onRefresh;
+  final VoidCallback? onTap;
+  final double size;
+  final String tooltip;
+  final bool? isRefreshing;
+
+  const GardiRefreshLogo({
+    super.key,
+    this.onRefresh,
+    this.onTap,
+    this.size = 36,
+    this.tooltip = 'نوێکردنەوەی داتا',
+    this.isRefreshing,
+  });
+
+  @override
+  State<GardiRefreshLogo> createState() => _GardiRefreshLogoState();
+}
+
+class _GardiRefreshLogoState extends State<GardiRefreshLogo> {
+  bool _internalRefreshing = false;
+
+  bool get _isBusy => widget.isRefreshing ?? _internalRefreshing;
+
+  Future<void> _handleTap() async {
+    if (_isBusy) return;
+    if (widget.onRefresh == null) {
+      widget.onTap?.call();
+      return;
+    }
+    setState(() => _internalRefreshing = true);
+    try {
+      await widget.onRefresh!();
+    } catch (_) {
+      // Provider error state handles displaying errors in the screen UI.
+    } finally {
+      if (mounted) {
+        setState(() => _internalRefreshing = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final busy = _isBusy;
+    final logoWidget = Tooltip(
+      message: widget.tooltip,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: busy ? null : _handleTap,
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+            child: SizedBox(
+              width: widget.size,
+              height: widget.size,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  AnimatedOpacity(
+                    opacity: busy ? 0.35 : 1.0,
+                    duration: const Duration(milliseconds: 180),
+                    child: GardiLogo(
+                      height: widget.size,
+                      width: widget.size,
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+                  if (busy)
+                    SizedBox(
+                      width: widget.size * 0.5,
+                      height: widget.size * 0.5,
+                      child: const CircularProgressIndicator(strokeWidth: 2.2),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return logoWidget;
+  }
+}
+
+/// Reusable AppBar leading widget displaying clickable Gardi refresh logo with optional back button.
+/// When [showBackButton] is true, pass `leadingWidth: GardiAppBarLeading.backWithLogoWidth` on the AppBar.
 class GardiAppBarLeading extends StatelessWidget {
+  static const double backWithLogoWidth = 96;
+
   final bool showBackButton;
   final VoidCallback? onBack;
+  final Future<void> Function()? onRefresh;
+  final String tooltip;
+  final double logoSize;
 
   const GardiAppBarLeading({
     super.key,
     this.showBackButton = false,
     this.onBack,
+    this.onRefresh,
+    this.tooltip = 'نوێکردنەوەی داتا',
+    this.logoSize = 36,
   });
 
   @override
   Widget build(BuildContext context) {
     if (showBackButton) {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          BackButton(onPressed: onBack),
-          const SizedBox(width: 2),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: GardiLogo(height: 32),
-          ),
-        ],
+      return Padding(
+        padding: const EdgeInsetsDirectional.only(start: 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            BackButton(onPressed: onBack),
+            GardiRefreshLogo(
+              onRefresh: onRefresh,
+              size: logoSize < 34 ? logoSize : 32,
+              tooltip: tooltip,
+            ),
+          ],
+        ),
       );
     }
-    return const Padding(
-      padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
       child: Center(
-        child: GardiLogo(height: 36),
+        child: GardiRefreshLogo(
+          onRefresh: onRefresh,
+          size: logoSize,
+          tooltip: tooltip,
+        ),
       ),
     );
   }

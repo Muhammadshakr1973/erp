@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/components/app_card.dart';
 import '../../../core/components/error_state.dart';
+import '../../../core/components/gardi_logo.dart';
 import '../../../core/components/status_badge.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_icons.dart';
@@ -28,6 +29,12 @@ class AdminOrdersScreen extends ConsumerWidget {
       length: 3,
       child: Scaffold(
         appBar: AppBar(
+          leading: GardiAppBarLeading(
+            onRefresh: () async {
+              ref.invalidate(ordersListProvider);
+              await ref.read(ordersListProvider.future);
+            },
+          ),
           title: const Text('هەموو پسوڵەکان', style: AppTextStyles.h2),
           actions: [
             IconButton(

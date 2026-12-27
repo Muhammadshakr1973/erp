@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/components/app_card.dart';
+import '../../../core/components/gardi_logo.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_radius.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -67,6 +68,15 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       },
       child: Scaffold(
         appBar: AppBar(
+          leadingWidth: GardiAppBarLeading.backWithLogoWidth,
+          leading: GardiAppBarLeading(
+            showBackButton: true,
+            onRefresh: () async {
+              await ref
+                  .read(notificationsListProvider.notifier)
+                  .loadNotifications();
+            },
+          ),
           title: const Text('ئاگادارکردنەوەکان', style: AppTextStyles.h2),
           actions: [
             IconButton(

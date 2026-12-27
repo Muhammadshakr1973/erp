@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/components/app_card.dart';
 import '../../../core/components/empty_state.dart';
 import '../../../core/components/error_state.dart';
+import '../../../core/components/gardi_logo.dart';
 import '../../../core/components/status_badge.dart';
 import '../../../core/components/app_text_field.dart';
 // import '../../../core/components/app_button.dart';
@@ -386,8 +387,20 @@ class _StockListScreenState extends ConsumerState<StockListScreen> {
 
     final isCustomScope = widget.customWarehouseId != null;
 
+    final showBack = ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
+
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leadingWidth: showBack ? GardiAppBarLeading.backWithLogoWidth : null,
+        leading: GardiAppBarLeading(
+          showBackButton: showBack,
+          onRefresh: () async {
+            ref.invalidate(warehouseStocksProvider);
+            ref.invalidate(warehouseListProvider);
+            await ref.read(warehouseStocksProvider.future);
+          },
+        ),
         title: isCustomScope
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

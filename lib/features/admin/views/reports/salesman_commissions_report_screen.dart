@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/components/app_button.dart';
 import '../../../../core/components/app_card.dart';
 import '../../../../core/components/error_state.dart';
+import '../../../../core/components/gardi_logo.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_text_styles.dart';
@@ -1034,6 +1035,16 @@ class _SalesmanCommissionsReportScreenState
 
     return Scaffold(
       appBar: AppBar(
+        leadingWidth: GardiAppBarLeading.backWithLogoWidth,
+        leading: GardiAppBarLeading(
+          showBackButton: true,
+          onRefresh: () async {
+            ref.invalidate(commissionsListProvider(_filters));
+            ref.invalidate(commissionSummaryProvider(_filters));
+            ref.invalidate(salesmenListProvider);
+            await ref.read(commissionsListProvider(_filters).future);
+          },
+        ),
         title: const Text(
           'ڕاپۆرت و بەڕێوەبردنی کۆمسیۆنی مەندوبەکان',
           style: AppTextStyles.h2,

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/components/app_button.dart';
 import '../../../core/components/app_card.dart';
 import '../../../core/components/app_text_field.dart';
+import '../../../core/components/gardi_logo.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
@@ -54,6 +55,12 @@ class _AdminRoutesScreenState extends ConsumerState<AdminRoutesScreen> {
     return Scaffold(
       backgroundColor: theme.colorScheme.surface,
       appBar: AppBar(
+        leading: GardiAppBarLeading(
+          onRefresh: () async {
+            ref.invalidate(routeListProvider);
+            await ref.read(routeListProvider.future);
+          },
+        ),
         title: const Text('ڕاوتەکان (گەڕەکەکان)', style: AppTextStyles.h2),
         actions: [
           IconButton(

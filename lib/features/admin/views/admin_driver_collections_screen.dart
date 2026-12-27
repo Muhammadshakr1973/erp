@@ -4,6 +4,7 @@ import '../../../core/components/app_card.dart';
 import '../../../core/components/app_text_field.dart';
 import '../../../core/components/empty_state.dart';
 import '../../../core/components/error_state.dart';
+import '../../../core/components/gardi_logo.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_radius.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -57,6 +58,19 @@ class _AdminDriverCollectionsScreenState
 
     return Scaffold(
       appBar: AppBar(
+        leadingWidth: GardiAppBarLeading.backWithLogoWidth,
+        leading: GardiAppBarLeading(
+          showBackButton: true,
+          onRefresh: () async {
+            ref.invalidate(driverCashSummaryProvider);
+            ref.invalidate(driverCollectionsHistoryProvider);
+            if (_tabController.index == 0) {
+              await ref.read(driverCashSummaryProvider.future);
+            } else {
+              await ref.read(driverCollectionsHistoryProvider.future);
+            }
+          },
+        ),
         title: const Text('حیساباتی پارەی شۆفێرەکان'),
         bottom: TabBar(
           controller: _tabController,

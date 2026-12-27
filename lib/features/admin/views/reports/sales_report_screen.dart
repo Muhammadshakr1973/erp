@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/components/app_card.dart';
 import '../../../../core/components/app_button.dart';
 import '../../../../core/components/error_state.dart';
+import '../../../../core/components/gardi_logo.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_text_styles.dart';
@@ -196,6 +197,18 @@ class _SalesReportScreenState extends ConsumerState<SalesReportScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        leadingWidth: GardiAppBarLeading.backWithLogoWidth,
+        leading: GardiAppBarLeading(
+          showBackButton: true,
+          onRefresh: () async {
+            ref.invalidate(salesReportProvider(_filters));
+            ref.invalidate(customerListProvider);
+            ref.invalidate(salesmenListProvider);
+            ref.invalidate(routeListProvider);
+            ref.invalidate(warehouseListProvider);
+            await ref.read(salesReportProvider(_filters).future);
+          },
+        ),
         title: const Text('ڕاپۆرتی فرۆشتن', style: AppTextStyles.h2),
       ),
       body: SingleChildScrollView(

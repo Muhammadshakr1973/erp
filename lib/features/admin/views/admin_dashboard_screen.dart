@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/components/notification_badge_button.dart';
 import '../../../core/components/app_card.dart';
 import '../../../core/components/error_state.dart';
+import '../../../core/components/gardi_logo.dart';
 // import '../../../core/components/status_badge.dart';
 import '../../../core/components/customer_avatar.dart';
 import '../../../core/theme/app_colors.dart';
@@ -48,6 +49,18 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        leadingWidth: 46,
+        titleSpacing: 4,
+        leading: GardiAppBarLeading(
+          logoSize: 34,
+          onRefresh: () async {
+            ref.invalidate(dashboardProvider);
+            ref.invalidate(salesBySalesmanReportProvider(const {}));
+            ref.invalidate(todayRouteAssignmentsProvider);
+            ref.invalidate(routeListProvider);
+            await ref.read(dashboardProvider.future);
+          },
+        ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

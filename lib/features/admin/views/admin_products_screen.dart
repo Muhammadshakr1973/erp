@@ -2,6 +2,8 @@ import 'package:pos_app/core/utils/formatters.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/components/gardi_logo.dart';
+
 import '../../../core/components/app_button.dart';
 import '../../../core/components/app_card.dart';
 import '../../../core/components/app_text_field.dart';
@@ -523,6 +525,13 @@ class _AdminProductsScreenState extends ConsumerState<AdminProductsScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: GardiAppBarLeading(
+          onRefresh: () async {
+            ref.invalidate(productsListProvider);
+            ref.invalidate(categoriesListProvider);
+            await ref.read(productsListProvider.future);
+          },
+        ),
         title: const Text('کاڵاکان و کۆگا', style: AppTextStyles.h2),
         actions: [
           IconButton(

@@ -8,6 +8,7 @@ import '../../../core/components/app_dialog.dart';
 import '../../../core/components/app_snackbar.dart';
 import '../../../core/components/app_text_field.dart';
 import '../../../core/components/error_state.dart';
+import '../../../core/components/gardi_logo.dart';
 import '../../../core/network/api_constants.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_radius.dart';
@@ -433,8 +434,17 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
 
     // Strict Owner-Only Protection
     if (user == null || !user.isOwner) {
+      final showBack = ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
       return Scaffold(
         appBar: AppBar(
+          automaticallyImplyLeading: false,
+          leadingWidth: showBack ? GardiAppBarLeading.backWithLogoWidth : null,
+          leading: GardiAppBarLeading(
+            showBackButton: showBack,
+            onRefresh: () async {
+              await ref.read(authProvider.notifier).refreshCurrentUserSilently();
+            },
+          ),
           title: const Text('ڕێکخستنەکان', style: AppTextStyles.h2),
         ),
         body: SafeArea(
@@ -488,8 +498,26 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
 
     final settingsAsync = ref.watch(systemSettingsProvider);
 
+    final showBack = ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
+
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leadingWidth: showBack ? GardiAppBarLeading.backWithLogoWidth : null,
+        leading: GardiAppBarLeading(
+          showBackButton: showBack,
+          onRefresh: () async {
+            _hasPopulatedForm = false;
+            await ref.read(systemSettingsProvider.notifier).fetchSettings();
+            if (!mounted) return;
+            final latest = ref.read(systemSettingsProvider).valueOrNull;
+            if (latest != null) {
+              setState(() {
+                _populateFromModel(latest, force: true);
+              });
+            }
+          },
+        ),
         title: const Text('ڕێکخستنەکانی سیستەم', style: AppTextStyles.h2),
         actions: [
           IconButton(

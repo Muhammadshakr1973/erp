@@ -8,6 +8,7 @@ import '../../../core/components/app_snackbar.dart';
 import '../../../core/components/camera_barcode_scanner.dart';
 import '../../../core/components/empty_state.dart';
 import '../../../core/components/error_state.dart';
+import '../../../core/components/gardi_logo.dart';
 import '../../../core/components/permission_guard.dart';
 import '../../../core/network/api_constants.dart';
 import '../../../core/theme/app_colors.dart';
@@ -508,6 +509,14 @@ class _PackOrderScreenState extends ConsumerState<PackOrderScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        leadingWidth: GardiAppBarLeading.backWithLogoWidth,
+        leading: GardiAppBarLeading(
+          showBackButton: true,
+          onRefresh: () async {
+            ref.invalidate(ordersToPackProvider);
+            await ref.read(ordersToPackProvider.future);
+          },
+        ),
         title: Text(
           'پاکەتکردنی #${widget.orderId}',
           style: AppTextStyles.h2,

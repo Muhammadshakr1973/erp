@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/components/app_card.dart';
+import '../../../core/components/gardi_logo.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../providers/audit_log_provider.dart';
@@ -15,6 +16,14 @@ class AdminAuditLogsScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
+        leadingWidth: GardiAppBarLeading.backWithLogoWidth,
+        leading: GardiAppBarLeading(
+          showBackButton: true,
+          onRefresh: () async {
+            ref.invalidate(auditLogsProvider);
+            await ref.read(auditLogsProvider.future);
+          },
+        ),
         title: const Text('تۆماری گۆڕانکارییەکان (Audit Logs)'),
       ),
       body: RefreshIndicator(

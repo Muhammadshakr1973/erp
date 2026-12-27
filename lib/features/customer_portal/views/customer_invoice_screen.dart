@@ -172,7 +172,19 @@ class CustomerInvoiceScreen extends ConsumerWidget {
               ),
               child: Row(
                 children: [
-                  CustomerProfileMenuButton(onLogout: onLogout),
+                  CustomerProfileMenuButton(
+                    onLogout: onLogout,
+                    onRefresh: () async {
+                      await Future.wait([
+                        ref
+                            .read(productsListProvider.notifier)
+                            .refreshProductsSilently(),
+                        ref
+                            .read(authProvider.notifier)
+                            .refreshCurrentUserSilently(),
+                      ]);
+                    },
+                  ),
                   const SizedBox(width: 10),
                   const Expanded(
                     child: Text(

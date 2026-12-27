@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/components/app_card.dart';
 import '../../../../core/components/error_state.dart';
+import '../../../../core/components/gardi_logo.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_text_styles.dart';
@@ -575,6 +576,15 @@ class _SalesmanMyCommissionsScreenState
 
     return Scaffold(
       appBar: AppBar(
+        leadingWidth: GardiAppBarLeading.backWithLogoWidth,
+        leading: GardiAppBarLeading(
+          showBackButton: true,
+          onRefresh: () async {
+            ref.invalidate(myCommissionsProvider);
+            ref.invalidate(myCommissionSummaryProvider);
+            await ref.read(myCommissionSummaryProvider.future);
+          },
+        ),
         title: const Text('کۆمسیۆنەکانم', style: AppTextStyles.h2),
       ),
       body: RefreshIndicator(

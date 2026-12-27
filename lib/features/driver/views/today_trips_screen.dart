@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/components/app_card.dart';
+import '../../../core/components/gardi_logo.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_icons.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -166,6 +167,12 @@ class _TodayTripsScreenState extends ConsumerState<TodayTripsScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: GardiAppBarLeading(
+          onRefresh: () async {
+            ref.invalidate(driverTripsProvider);
+            await ref.read(driverTripsProvider.future);
+          },
+        ),
         title: const Text('گەشتەکان', style: AppTextStyles.h2),
       ),
       body: Column(

@@ -12,6 +12,7 @@ import '../../../core/components/app_text_field.dart';
 import '../../../core/components/status_badge.dart';
 import '../../../core/components/app_dialog.dart';
 import '../../../core/components/app_snackbar.dart';
+import '../../../core/components/gardi_logo.dart';
 import '../../../core/components/permission_guard.dart';
 import '../../../core/components/camera_barcode_scanner.dart';
 import '../../../core/theme/app_breakpoints.dart';
@@ -451,6 +452,17 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                                 style: AppTextStyles.h2,
                               ),
                             ),
+                          ),
+                          const SizedBox(width: 8),
+                          GardiRefreshLogo(
+                            size: 34,
+                            onRefresh: () async {
+                              ref.invalidate(productsListProvider);
+                              ref.invalidate(suppliersListProvider);
+                              ref.invalidate(warehouseListProvider);
+                              ref.invalidate(purchaseOrdersProvider);
+                              await ref.read(purchaseOrdersProvider.future);
+                            },
                           ),
                         ],
                       ),
@@ -992,17 +1004,31 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
   }
 
   Widget _buildScaffold(BuildContext context) {
+    final isEditingDraft = _tabController.index == 0 && _isEditingPurchaseDraft;
+    final canPopRoute = ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
+    final showBack = isEditingDraft || canPopRoute;
+
+    Future<void> refreshPurchasesData() async {
+      ref.invalidate(purchaseOrdersProvider);
+      ref.invalidate(suppliersListProvider);
+      ref.invalidate(productsListProvider);
+      ref.invalidate(warehouseListProvider);
+      if (_tabController.index == 2) {
+        await ref.read(suppliersListProvider.future);
+      } else {
+        await ref.read(purchaseOrdersProvider.future);
+      }
+    }
+
     return Scaffold(
       appBar: AppBar(
-        automaticallyImplyLeading:
-            !(_tabController.index == 0 && _isEditingPurchaseDraft),
-        leading: _tabController.index == 0 && _isEditingPurchaseDraft
-            ? IconButton(
-                tooltip: 'گەڕانەوە بۆ پسوڵەکان',
-                icon: const Icon(Icons.arrow_back),
-                onPressed: _closePurchaseDraftEditor,
-              )
-            : null,
+        automaticallyImplyLeading: false,
+        leadingWidth: showBack ? GardiAppBarLeading.backWithLogoWidth : null,
+        leading: GardiAppBarLeading(
+          showBackButton: showBack,
+          onBack: isEditingDraft ? _closePurchaseDraftEditor : null,
+          onRefresh: refreshPurchasesData,
+        ),
         title: Text(
           _tabController.index == 0 && _isEditingPurchaseDraft
               ? 'دەستکاریکردنی پسوڵەی کڕین'
@@ -1324,6 +1350,22 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                     ),
                   ),
                   centerTitle: true,
+                  actions: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Center(
+                        child: GardiRefreshLogo(
+                          size: 34,
+                          onRefresh: () async {
+                            ref.invalidate(productsListProvider);
+                            ref.invalidate(suppliersListProvider);
+                            ref.invalidate(warehouseListProvider);
+                            await ref.read(productsListProvider.future);
+                          },
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 body: SafeArea(
                   child: LayoutBuilder(
