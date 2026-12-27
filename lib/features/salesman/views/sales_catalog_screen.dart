@@ -729,7 +729,7 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
       message: 'تکایە سەرەتا پسوڵەیەک لە سەرەوە هەڵبژێرە، یان بەتنی (+) دابگرە بۆ دروستکردنی پسوڵەی نوێ!',
       type: SnackbarType.warning,
     );
-    _showCreateOrderDialog();
+    _showCreateOrderDialog(showExistingOrders: true);
   }
 
   /// 10-Second Debounce Timer
@@ -1446,165 +1446,340 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
     );
   }
 
-  /// Create New Order Dialog (+)
-  Future<void> _showCreateOrderDialog() async {
+  /// Create New Order Dialog (+) or Select Existing / Create Order Dialog
+  Future<void> _showCreateOrderDialog({
+    bool showExistingOrders = false,
+  }) async {
     await showDialog(
       context: context,
       barrierDismissible: false,
       builder: (dialogCtx) {
         final theme = Theme.of(context);
-        return Dialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 520, maxHeight: 600),
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Top-Left Close Button rule
-                Row(
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.close),
-                      onPressed: () => Navigator.pop(dialogCtx),
-                    ),
-                    const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text(
-                        'دروستکردنی پسوڵەی نوێ',
-                        style: AppTextStyles.h2,
-                      ),
-                    ),
-                    const Icon(
-                      Icons.receipt_long_rounded,
-                      color: AppColors.primary,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.md),
+        final isDark = theme.brightness == Brightness.dark;
+        final maxDialogHeight = MediaQuery.of(context).size.height * 0.85;
 
-                // 1. Quick Temporary Customer Option
-                InkWell(
-                  onTap: () {
-                    Navigator.pop(dialogCtx);
-                    _createOrderForCustomer(Customer.temporary);
-                  },
-                  borderRadius: BorderRadius.circular(14),
-                  child: Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: Colors.amber.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: Colors.amber.withValues(alpha: 0.4),
-                      ),
-                    ),
-                    child: Row(
+        return Consumer(
+          builder: (ctx, dialogRef, _) {
+            final allOrders = showExistingOrders
+                ? (dialogRef.watch(ordersListProvider).asData?.value ?? [])
+                : const <OrderModel>[];
+            final existingOrders = allOrders.where((o) {
+              if (o.id <= 0 || o.orderNumber.isEmpty) return false;
+              final status = o.status.toUpperCase();
+              return status != OrderModel.statusDelivered &&
+                  status != OrderModel.statusCancelled;
+            }).toList();
+            final hasExistingOrders =
+                showExistingOrders && existingOrders.isNotEmpty;
+
+            return Dialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Container(
+                constraints: BoxConstraints(
+                  maxWidth: 520,
+                  maxHeight: maxDialogHeight < 680 ? maxDialogHeight : 680,
+                ),
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Top-Left Close Button rule
+                    Row(
                       children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: Colors.amber.shade700,
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.flash_on_rounded,
-                            color: Colors.white,
-                            size: 22,
-                          ),
+                        IconButton(
+                          icon: const Icon(Icons.close),
+                          onPressed: () => Navigator.pop(dialogCtx),
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 8),
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'کڕیاری کاتی (بێ ناو)',
-                                style: AppTextStyles.bodyBold.copyWith(
-                                  color: Colors.amber.shade900,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'دروستکردنی خێرای پسوڵە؛ دەتوانی دواتر بیگۆڕیت بۆ کڕیاری ڕاستەقینە',
-                                style: AppTextStyles.caption.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
+                          child: Text(
+                            hasExistingOrders
+                                ? 'هەڵبژاردن یان دروستکردنی پسوڵە'
+                                : 'دروستکردنی پسوڵەی نوێ',
+                            style: AppTextStyles.h2,
                           ),
                         ),
                         const Icon(
-                          Icons.arrow_forward_ios_rounded,
-                          size: 16,
-                          color: Colors.amber,
+                          Icons.receipt_long_rounded,
+                          color: AppColors.primary,
                         ),
                       ],
                     ),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.md),
+                    const SizedBox(height: AppSpacing.md),
 
-                // 2. Select Registered Customer Option
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  icon: const Icon(Icons.people_alt_outlined),
-                  label: const Text(
-                    'هەڵبژاردنی کڕیار لە لیستەکەدا',
-                    style: TextStyle(
-                      fontFamily: 'KJino',
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  onPressed: () async {
-                    Navigator.pop(dialogCtx);
-                    final selectedCust = await CustomerSelectionDialog.show(
-                      context,
-                    );
-                    if (selectedCust != null && mounted) {
-                      _createOrderForCustomer(selectedCust);
-                    }
-                  },
-                ),
-                const SizedBox(height: AppSpacing.sm),
+                    if (hasExistingOrders) ...[
+                      Text(
+                        'پسوڵەکانی بەردەست (${existingOrders.length})',
+                        style: AppTextStyles.bodyBold.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                          fontSize: 13,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      Flexible(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 240),
+                          child: ListView.separated(
+                            shrinkWrap: true,
+                            itemCount: existingOrders.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 8),
+                            itemBuilder: (_, index) {
+                              final order = existingOrders[index];
+                              final isTemp = order.customerId == 0;
+                              final customerName = order.customerName;
+                              final itemCount = order.items.length;
+                              final accentColor = isTemp
+                                  ? Colors.amber.shade700
+                                  : AppColors.primary;
 
-                // 3. Register New Customer Option
-                TextButton.icon(
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.primary,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                  ),
-                  icon: const Icon(Icons.person_add_alt_1_rounded),
-                  label: const Text(
-                    'تۆمارکردنی کڕیاری نوێ لە سیستەمدا',
-                    style: TextStyle(
-                      fontFamily: 'KJino',
-                      fontWeight: FontWeight.bold,
+                              return InkWell(
+                                onTap: () {
+                                  Navigator.pop(dialogCtx);
+                                  _setActiveOrder(order);
+                                  AppSnackbar.show(
+                                    context,
+                                    message:
+                                        'پسوڵەی (${order.orderNumber}) هەڵبژێردرا',
+                                    type: SnackbarType.success,
+                                  );
+                                },
+                                borderRadius: BorderRadius.circular(12),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 10,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isDark
+                                        ? const Color(0xFF232C38)
+                                        : theme
+                                              .colorScheme
+                                              .surfaceContainerHighest
+                                              .withValues(alpha: 0.45),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: isDark
+                                          ? const Color(0xFF334052)
+                                          : theme.dividerColor.withValues(
+                                              alpha: 0.35,
+                                            ),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.all(8),
+                                        decoration: BoxDecoration(
+                                          color: accentColor.withValues(
+                                            alpha: 0.14,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                        ),
+                                        child: Icon(
+                                          isTemp
+                                              ? Icons.flash_on_rounded
+                                              : Icons.receipt_long_rounded,
+                                          color: accentColor,
+                                          size: 18,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              '\u202A${order.orderNumber}\u202C • $customerName',
+                                              style: AppTextStyles.bodyBold
+                                                  .copyWith(fontSize: 13),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              '${order.localizedStatus} • $itemCount کاڵا${order.totalAmount > 0 ? ' • ${Formatters.currency(order.totalAmount)}' : ''}',
+                                              style: AppTextStyles.caption
+                                                  .copyWith(
+                                                    color: theme
+                                                        .colorScheme
+                                                        .onSurfaceVariant,
+                                                  ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Icon(
+                                        Icons.arrow_forward_ios_rounded,
+                                        size: 14,
+                                        color:
+                                            theme.colorScheme.onSurfaceVariant,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Divider(
+                              color: theme.dividerColor.withValues(alpha: 0.4),
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            child: Text(
+                              'یان دروستکردنی پسوڵەی نوێ',
+                              style: AppTextStyles.caption.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Divider(
+                              color: theme.dividerColor.withValues(alpha: 0.4),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                    ],
+
+                    // 1. Quick Temporary Customer Option
+                    InkWell(
+                      onTap: () {
+                        Navigator.pop(dialogCtx);
+                        _createOrderForCustomer(Customer.temporary);
+                      },
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: Colors.amber.withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: Colors.amber.shade700,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.flash_on_rounded,
+                                color: Colors.white,
+                                size: 22,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'کڕیاری کاتی (بێ ناو)',
+                                    style: AppTextStyles.bodyBold.copyWith(
+                                      color: Colors.amber.shade900,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'دروستکردنی خێرای پسوڵە؛ دەتوانی دواتر بیگۆڕیت بۆ کڕیاری ڕاستەقینە',
+                                    style: AppTextStyles.caption.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Icon(
+                              Icons.arrow_forward_ios_rounded,
+                              size: 16,
+                              color: Colors.amber,
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
-                  onPressed: () async {
-                    Navigator.pop(dialogCtx);
-                    final newCust = await showDialog<dynamic>(
-                      context: context,
-                      barrierDismissible: false,
-                      builder: (ctx) => const CustomerFormDialog(),
-                    );
-                    if (newCust != null && newCust is Customer && mounted) {
-                      _createOrderForCustomer(newCust);
-                    }
-                  },
+                    const SizedBox(height: AppSpacing.md),
+
+                    // 2. Select Registered Customer Option
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      icon: const Icon(Icons.people_alt_outlined),
+                      label: const Text(
+                        'هەڵبژاردنی کڕیار لە لیستەکەدا',
+                        style: TextStyle(
+                          fontFamily: 'KJino',
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      onPressed: () async {
+                        Navigator.pop(dialogCtx);
+                        final selectedCust = await CustomerSelectionDialog.show(
+                          context,
+                        );
+                        if (selectedCust != null && mounted) {
+                          _createOrderForCustomer(selectedCust);
+                        }
+                      },
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+
+                    // 3. Register New Customer Option
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.primary,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      icon: const Icon(Icons.person_add_alt_1_rounded),
+                      label: const Text(
+                        'تۆمارکردنی کڕیاری نوێ لە سیستەمدا',
+                        style: TextStyle(
+                          fontFamily: 'KJino',
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      onPressed: () async {
+                        Navigator.pop(dialogCtx);
+                        final newCust = await showDialog<dynamic>(
+                          context: context,
+                          barrierDismissible: false,
+                          builder: (ctx) => const CustomerFormDialog(),
+                        );
+                        if (newCust != null && newCust is Customer && mounted) {
+                          _createOrderForCustomer(newCust);
+                        }
+                      },
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         );
       },
     );
@@ -2610,7 +2785,7 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
               padding: EdgeInsets.zero,
               icon: const Icon(Icons.add, color: Colors.white, size: 22),
               tooltip: 'دروستکردنی پسوڵەی نوێ',
-              onPressed: _showCreateOrderDialog,
+              onPressed: () => _showCreateOrderDialog(),
             ),
           ),
           const SizedBox(width: 6),
