@@ -650,9 +650,12 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                     final unit = rawUnit.isNotEmpty ? rawUnit : 'دانە';
                     final unitsPerCarton = item.unitsPerCarton ?? 1;
                     final qtyText = Formatters.cleanNumberString(item.quantity);
+                    final totalPiecesText = Formatters.cleanNumberString(
+                      (item.quantity * unitsPerCarton).toStringAsFixed(4),
+                    );
                     final quantityLabel =
                         (unit != 'دانە' || unitsPerCarton > 1)
-                        ? '$qtyText $unit ($unitsPerCarton دانە)'
+                        ? '$qtyText $unit ($totalPiecesText دانە)'
                         : '$qtyText $unit';
                     return ListTile(
                       contentPadding: EdgeInsets.zero,
