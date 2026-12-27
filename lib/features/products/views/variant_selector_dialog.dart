@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/components/app_button.dart';
+import '../../../core/components/app_snackbar.dart';
+import '../../../core/components/global_numeric_keyboard.dart';
+import '../../../core/components/numeric_keyboard_manager.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/utils/formatters.dart';
 import '../models/product_model.dart';
 
-class VariantSelectorDialog extends StatefulWidget {
+class VariantSelectorDialog extends ConsumerStatefulWidget {
   final ProductModel parentProduct;
   final List<ProductModel> variants;
   final Map<int, double> initialQuantities;
@@ -58,25 +62,20 @@ class VariantSelectorDialog extends StatefulWidget {
   }
 
   @override
-  State<VariantSelectorDialog> createState() => _VariantSelectorDialogState();
+  ConsumerState<VariantSelectorDialog> createState() =>
+      _VariantSelectorDialogState();
 }
 
-class _VariantSelectorDialogState extends State<VariantSelectorDialog> {
+class _VariantSelectorDialogState extends ConsumerState<VariantSelectorDialog> {
   late final Map<int, double> _quantities;
-  late final Map<int, TextEditingController> _controllers;
   String _filterQuery = '';
 
   @override
   void initState() {
     super.initState();
     _quantities = {};
-    _controllers = {};
     for (final v in widget.variants) {
-      final qty = widget.initialQuantities[v.id] ?? 0.0;
-      _quantities[v.id] = qty;
-      _controllers[v.id] = TextEditingController(
-        text: qty > 0 ? Formatters.cleanNumberString(qty) : '0',
-      );
+      _quantities[v.id] = widget.initialQuantities[v.id] ?? 0.0;
     }
     if (widget.initialQuery != null && widget.initialQuery!.trim().isNotEmpty) {
       final q = widget.initialQuery!.trim().toLowerCase();
@@ -90,14 +89,6 @@ class _VariantSelectorDialogState extends State<VariantSelectorDialog> {
         _filterQuery = q;
       }
     }
-  }
-
-  @override
-  void dispose() {
-    for (final c in _controllers.values) {
-      c.dispose();
-    }
-    super.dispose();
   }
 
   void _setQty(ProductModel variant, double targetQty) {
@@ -120,15 +111,81 @@ class _VariantSelectorDialogState extends State<VariantSelectorDialog> {
     }
     setState(() {
       _quantities[variant.id] = clamped;
-      final ctrl = _controllers[variant.id];
-      final clampedText = Formatters.cleanNumberString(clamped);
-      if (ctrl != null && ctrl.text != clampedText) {
-        ctrl.text = clampedText;
-        ctrl.selection = TextSelection.collapsed(offset: ctrl.text.length);
-      }
     });
     if ((clamped - previousQty).abs() > 1e-9) {
       widget.onQuantityChanged?.call(variant, clamped);
+    }
+  }
+
+  Future<void> _editVariantQuantityWithKeyboard(ProductModel variant) async {
+    final avail = widget.getAvailableStock(variant);
+    final currentQty = _quantities[variant.id] ?? 0.0;
+    final controller = TextEditingController(
+      text: Formatters.cleanNumberString(currentQty),
+    );
+    final focusNode = FocusNode();
+
+    FocusManager.instance.primaryFocus?.unfocus();
+    SystemChannels.textInput.invokeMethod('TextInput.hide');
+    ref.read(numericKeyboardProvider.notifier).register(
+          controller: controller,
+          focusNode: focusNode,
+          decimal: true,
+          signed: false,
+        );
+
+    double? newQty;
+    try {
+      newQty = await showDialog<double>(
+        context: context,
+        barrierDismissible: false,
+        useRootNavigator: true,
+        builder: (ctx) {
+          return NumericKeyboardDialog(
+            controller: controller,
+            labelText: 'بڕ (دانە)',
+            subtitleText: widget.enforceStockLimit
+                ? '${variant.displayVariantLabel} • ستۆکی بەردەست: ${Formatters.cleanNumberString(avail)} دانە'
+                : variant.displayVariantLabel,
+            onDone: () {
+              final raw = controller.text.trim();
+              if (raw.isEmpty) {
+                Navigator.of(ctx).pop();
+                return;
+              }
+              final parsed = double.tryParse(raw);
+              if (parsed == null || parsed < 0) {
+                AppSnackbar.show(
+                  ctx,
+                  message: 'تکایە ژمارەیەکی دروست بنووسە',
+                  type: SnackbarType.warning,
+                );
+                return;
+              }
+              if (widget.enforceStockLimit && parsed > avail) {
+                AppSnackbar.show(
+                  ctx,
+                  message:
+                      'تەنها ${Formatters.cleanNumberString(avail)} دانە لە ستۆک بەردەستە و ناتوانی زیاتر بنووسیت',
+                  type: SnackbarType.warning,
+                );
+                return;
+              }
+              Navigator.of(ctx).pop(parsed);
+            },
+          );
+        },
+      );
+    } finally {
+      if (mounted) {
+        ref.read(numericKeyboardProvider.notifier).hideKeyboardOnly();
+      }
+      focusNode.dispose();
+      controller.dispose();
+    }
+
+    if (newQty != null && mounted) {
+      _setQty(variant, newQty);
     }
   }
 
@@ -421,32 +478,51 @@ class _VariantSelectorDialogState extends State<VariantSelectorDialog> {
                                     SizedBox(
                                       width: 48,
                                       height: 36,
-                                      child: TextField(
-                                        controller: _controllers[variant.id],
-                                        enabled: !isOut || qty > 0,
-                                        textAlign: TextAlign.center,
-                                        keyboardType:
-                                            const TextInputType.numberWithOptions(
-                                          decimal: true,
-                                        ),
-                                        style: AppTextStyles.bodyBold.copyWith(
-                                          fontSize: 14,
-                                        ),
-                                        decoration: InputDecoration(
-                                          isDense: true,
-                                          contentPadding:
-                                              const EdgeInsets.symmetric(
-                                            horizontal: 4,
-                                            vertical: 8,
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(8),
+                                        onTap: (isOut && qty <= 0)
+                                            ? () {
+                                                AppSnackbar.show(
+                                                  context,
+                                                  message:
+                                                      'ئەم جۆرە لە ستۆک بەردەست نییە',
+                                                  type: SnackbarType.warning,
+                                                );
+                                              }
+                                            : () =>
+                                                _editVariantQuantityWithKeyboard(
+                                                  variant,
+                                                ),
+                                        child: Container(
+                                          decoration: BoxDecoration(
+                                            color: isDark
+                                                ? const Color(0xFF2E3846)
+                                                : Colors.white,
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                            border: Border.all(
+                                              color: isDark
+                                                  ? const Color(0xFF435064)
+                                                  : Colors.grey.shade300,
+                                            ),
                                           ),
-                                          border: OutlineInputBorder(
-                                            borderRadius: BorderRadius.circular(8),
+                                          alignment: Alignment.center,
+                                          child: Text(
+                                            Formatters.cleanNumberString(qty),
+                                            style:
+                                                AppTextStyles.bodyBold.copyWith(
+                                              fontSize: 14,
+                                              color: qty > 0
+                                                  ? (isDark
+                                                      ? Colors.white
+                                                      : theme.colorScheme
+                                                          .primary)
+                                                  : (isDark
+                                                      ? Colors.white54
+                                                      : Colors.grey),
+                                            ),
                                           ),
                                         ),
-                                        onChanged: (val) {
-                                          final parsed = double.tryParse(val) ?? 0;
-                                          _setQty(variant, parsed);
-                                        },
                                       ),
                                     ),
                                     const SizedBox(width: 4),
