@@ -41,9 +41,14 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
   Map<int, double> _customerSpecialPrices = {};
   static const int _outOfStockCategoryId = -2;
   static const String _outOfStockCategoryName = 'بەردەست نین';
+  static const int _progressiveBatchSize = 6;
+  static const Duration _progressiveStepDelay = Duration(milliseconds: 30);
 
   // null override -> defaults to whether category has any product in stock
   final Map<int, bool> _categoryExpandedOverrides = {};
+  // Tracks in-progress card count per category key (absent => fully loaded)
+  final Map<int, int> _categoryLoadedCounts = {};
+  final Map<int, Timer> _categoryLoadTimers = {};
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
   final MenuController _orderMenuController = MenuController();
@@ -96,6 +101,7 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
   void dispose() {
     _debounceTimer?.cancel();
     _countdownTimer?.cancel();
+    _cancelAllCategoryProgressiveLoads();
     _pusherReconnectSub?.cancel();
     if (_subscribedOrderId != null) {
       unawaited(
@@ -325,6 +331,7 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
       _selectedOrder = order;
       if (order?.warehouseId != previousWarehouseId) {
         _categoryExpandedOverrides.clear();
+        _cancelAllCategoryProgressiveLoads();
       }
       _secondsRemaining = 0;
       _orderCart.clear();
@@ -2080,12 +2087,24 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
                           itemCount: sortedCatKeys.length,
                           itemBuilder: (context, catIndex) {
                             final catId = sortedCatKeys[catIndex];
+                            final catKey = _categoryKey(catId);
                             final productsInGroup = groupedByCat[catId]!;
+                            final totalCount = productsInGroup.length;
                             final catName = _getCategoryDisplayName(catId, categoryMap);
                             final frameColor = _getCategoryColor(catId, catIndex, isDark);
                             final isExpanded = _isCategoryExpanded(catId, categoryHasStockMap);
-                            final hasStock = categoryHasStockMap[_categoryKey(catId)] ?? true;
+                            final hasStock = categoryHasStockMap[catKey] ?? true;
                             final double categoryOpacity = hasStock ? 1.0 : 0.75;
+                            final int? rawLoadedCount = _categoryLoadedCounts[catKey];
+                            final bool isLoadingCategory = isExpanded &&
+                                rawLoadedCount != null &&
+                                rawLoadedCount < totalCount;
+                            final int visibleCount =
+                                isLoadingCategory ? rawLoadedCount : totalCount;
+                            final double loadProgress =
+                                (isLoadingCategory && totalCount > 0)
+                                    ? (visibleCount / totalCount).clamp(0.0, 1.0)
+                                    : 1.0;
 
                             return Container(
                               margin: const EdgeInsets.symmetric(
@@ -2128,6 +2147,7 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
                                           onTap: () => _toggleCategoryExpanded(
                                             catId,
                                             categoryHasStockMap,
+                                            totalCount,
                                           ),
                                           borderRadius: isExpanded
                                               ? const BorderRadius.vertical(
@@ -2135,10 +2155,6 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
                                                 )
                                               : BorderRadius.circular(14),
                                           child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 14,
-                                              vertical: 10,
-                                            ),
                                             decoration: BoxDecoration(
                                               color: frameColor.withValues(
                                                 alpha: isExpanded
@@ -2156,68 +2172,119 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
                                                     )
                                                   : null,
                                             ),
-                                            child: Row(
+                                            child: Stack(
                                               children: [
-                                                Container(
-                                                  padding: const EdgeInsets.all(6),
-                                                  decoration: BoxDecoration(
-                                                    color: frameColor.withValues(alpha: 0.2),
-                                                    shape: BoxShape.circle,
-                                                  ),
-                                                  child: Icon(
-                                                    catId == _outOfStockCategoryId
-                                                        ? Icons.inventory_2_outlined
-                                                        : Icons.category_rounded,
-                                                    size: 18,
-                                                    color: frameColor,
-                                                  ),
-                                                ),
-                                                const SizedBox(width: 10),
-                                                Expanded(
-                                                  child: Text(
-                                                    catName,
-                                                    style: TextStyle(
-                                                      fontFamily: 'KJino',
-                                                      fontSize: 15,
-                                                      fontWeight: FontWeight.bold,
-                                                      color: isDark
-                                                          ? Colors.white
-                                                          : Colors.black87,
+                                                if (isLoadingCategory)
+                                                  Positioned.fill(
+                                                    child: FractionallySizedBox(
+                                                      alignment:
+                                                          AlignmentDirectional.centerStart,
+                                                      widthFactor: loadProgress,
+                                                      child: Container(
+                                                        color: frameColor.withValues(
+                                                          alpha: isDark ? 0.38 : 0.28,
+                                                        ),
+                                                      ),
                                                     ),
                                                   ),
-                                                ),
-                                                Container(
+                                                Padding(
                                                   padding: const EdgeInsets.symmetric(
-                                                    horizontal: 10,
-                                                    vertical: 4,
+                                                    horizontal: 14,
+                                                    vertical: 10,
                                                   ),
-                                                  decoration: BoxDecoration(
-                                                    color: frameColor,
-                                                    borderRadius: BorderRadius.circular(20),
+                                                  child: Row(
+                                                    children: [
+                                                      Container(
+                                                        padding: const EdgeInsets.all(6),
+                                                        decoration: BoxDecoration(
+                                                          color: frameColor.withValues(alpha: 0.2),
+                                                          shape: BoxShape.circle,
+                                                        ),
+                                                        child: isLoadingCategory
+                                                            ? SizedBox(
+                                                                width: 18,
+                                                                height: 18,
+                                                                child: CircularProgressIndicator(
+                                                                  value: loadProgress,
+                                                                  strokeWidth: 2.4,
+                                                                  color: frameColor,
+                                                                  backgroundColor: frameColor
+                                                                      .withValues(alpha: 0.2),
+                                                                ),
+                                                              )
+                                                            : Icon(
+                                                                catId == _outOfStockCategoryId
+                                                                    ? Icons.inventory_2_outlined
+                                                                    : Icons.category_rounded,
+                                                                size: 18,
+                                                                color: frameColor,
+                                                              ),
+                                                      ),
+                                                      const SizedBox(width: 10),
+                                                      Expanded(
+                                                        child: Text(
+                                                          catName,
+                                                          style: TextStyle(
+                                                            fontFamily: 'KJino',
+                                                            fontSize: 15,
+                                                            fontWeight: FontWeight.bold,
+                                                            color: isDark
+                                                                ? Colors.white
+                                                                : Colors.black87,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      Container(
+                                                        padding: const EdgeInsets.symmetric(
+                                                          horizontal: 10,
+                                                          vertical: 4,
+                                                        ),
+                                                        decoration: BoxDecoration(
+                                                          color: frameColor,
+                                                          borderRadius: BorderRadius.circular(20),
+                                                        ),
+                                                        child: Text(
+                                                          isLoadingCategory
+                                                              ? '$visibleCount / $totalCount کاڵا'
+                                                              : '$totalCount کاڵا',
+                                                          style: const TextStyle(
+                                                            fontFamily: 'KJino',
+                                                            fontSize: 11,
+                                                            fontWeight: FontWeight.bold,
+                                                            color: Colors.white,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      const SizedBox(width: 8),
+                                                      AnimatedRotation(
+                                                        turns: isExpanded ? 0.5 : 0.0,
+                                                        duration: const Duration(milliseconds: 220),
+                                                        curve: Curves.easeInOut,
+                                                        child: Icon(
+                                                          Icons.keyboard_arrow_down_rounded,
+                                                          size: 22,
+                                                          color: isDark
+                                                              ? Colors.white70
+                                                              : Colors.black87,
+                                                        ),
+                                                      ),
+                                                    ],
                                                   ),
-                                                  child: Text(
-                                                    '${productsInGroup.length} کاڵا',
-                                                    style: const TextStyle(
-                                                      fontFamily: 'KJino',
-                                                      fontSize: 11,
-                                                      fontWeight: FontWeight.bold,
-                                                      color: Colors.white,
+                                                ),
+                                                if (isLoadingCategory)
+                                                  Positioned(
+                                                    left: 0,
+                                                    right: 0,
+                                                    bottom: 0,
+                                                    child: LinearProgressIndicator(
+                                                      value: loadProgress,
+                                                      minHeight: 3,
+                                                      backgroundColor: Colors.transparent,
+                                                      valueColor: AlwaysStoppedAnimation<Color>(
+                                                        frameColor,
+                                                      ),
                                                     ),
                                                   ),
-                                                ),
-                                                const SizedBox(width: 8),
-                                                AnimatedRotation(
-                                                  turns: isExpanded ? 0.5 : 0.0,
-                                                  duration: const Duration(milliseconds: 220),
-                                                  curve: Curves.easeInOut,
-                                                  child: Icon(
-                                                    Icons.keyboard_arrow_down_rounded,
-                                                    size: 22,
-                                                    color: isDark
-                                                        ? Colors.white70
-                                                        : Colors.black87,
-                                                  ),
-                                                ),
                                               ],
                                             ),
                                           ),
@@ -2240,7 +2307,7 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
                                             crossAxisSpacing: 10,
                                             mainAxisSpacing: 10,
                                           ),
-                                          itemCount: productsInGroup.length,
+                                          itemCount: visibleCount,
                                           itemBuilder: (context, index) {
                                             final product = productsInGroup[index];
                                             final variants = product.isParent
@@ -2842,14 +2909,64 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
     return _categoryExpandedOverrides[key] ?? (categoryHasStockMap[key] ?? true);
   }
 
+  void _cancelCategoryProgressiveLoad(int key) {
+    _categoryLoadTimers.remove(key)?.cancel();
+    _categoryLoadedCounts.remove(key);
+  }
+
+  void _cancelAllCategoryProgressiveLoads() {
+    for (final timer in _categoryLoadTimers.values) {
+      timer.cancel();
+    }
+    _categoryLoadTimers.clear();
+    _categoryLoadedCounts.clear();
+  }
+
+  void _startCategoryProgressiveLoad(int key, int totalCount) {
+    _cancelCategoryProgressiveLoad(key);
+    if (totalCount <= _progressiveBatchSize) return;
+
+    _categoryLoadedCounts[key] = _progressiveBatchSize;
+    _categoryLoadTimers[key] = Timer.periodic(_progressiveStepDelay, (timer) {
+      if (!mounted) {
+        timer.cancel();
+        _categoryLoadTimers.remove(key);
+        return;
+      }
+      final current = _categoryLoadedCounts[key];
+      if (current == null) {
+        timer.cancel();
+        _categoryLoadTimers.remove(key);
+        return;
+      }
+      final next = current + _progressiveBatchSize;
+      setState(() {
+        if (next >= totalCount) {
+          timer.cancel();
+          _categoryLoadTimers.remove(key);
+          _categoryLoadedCounts.remove(key);
+        } else {
+          _categoryLoadedCounts[key] = next;
+        }
+      });
+    });
+  }
+
   void _toggleCategoryExpanded(
     int? categoryId,
     Map<int, bool> categoryHasStockMap,
+    int totalItems,
   ) {
     final key = _categoryKey(categoryId);
     final currentExpanded = _isCategoryExpanded(categoryId, categoryHasStockMap);
+    final nextExpanded = !currentExpanded;
     setState(() {
-      _categoryExpandedOverrides[key] = !currentExpanded;
+      _categoryExpandedOverrides[key] = nextExpanded;
+      if (nextExpanded) {
+        _startCategoryProgressiveLoad(key, totalItems);
+      } else {
+        _cancelCategoryProgressiveLoad(key);
+      }
     });
   }
 
@@ -3034,8 +3151,24 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
                     onTap: () {
                       setState(() {
                         final targetValue = !allChecked;
-                        for (final k in visibleCategoryKeys) {
-                          _categoryExpandedOverrides[k] = targetValue;
+                        if (targetValue) {
+                          for (final catId in sortedCatKeys) {
+                            final k = _categoryKey(catId);
+                            final wasExpanded =
+                                _isCategoryExpanded(catId, categoryHasStockMap);
+                            _categoryExpandedOverrides[k] = true;
+                            if (!wasExpanded) {
+                              _startCategoryProgressiveLoad(
+                                k,
+                                groupedByCat[catId]?.length ?? 0,
+                              );
+                            }
+                          }
+                        } else {
+                          for (final k in visibleCategoryKeys) {
+                            _categoryExpandedOverrides[k] = false;
+                          }
+                          _cancelAllCategoryProgressiveLoads();
                         }
                       });
                     },
@@ -3045,7 +3178,11 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
                     context,
                     label: cat.name,
                     isChecked: _isCategoryExpanded(cat.id, categoryHasStockMap),
-                    onTap: () => _toggleCategoryExpanded(cat.id, categoryHasStockMap),
+                    onTap: () => _toggleCategoryExpanded(
+                      cat.id,
+                      categoryHasStockMap,
+                      groupedByCat[cat.id]?.length ?? 0,
+                    ),
                   );
                 }),
                 if (hasUncategorized)
@@ -3053,7 +3190,11 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
                     context,
                     label: 'بێ جۆر',
                     isChecked: _isCategoryExpanded(null, categoryHasStockMap),
-                    onTap: () => _toggleCategoryExpanded(null, categoryHasStockMap),
+                    onTap: () => _toggleCategoryExpanded(
+                      null,
+                      categoryHasStockMap,
+                      groupedByCat[null]?.length ?? 0,
+                    ),
                   ),
                 if (hasOutOfStock)
                   _buildCategoryCheckboxChip(
@@ -3066,6 +3207,7 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
                     onTap: () => _toggleCategoryExpanded(
                       _outOfStockCategoryId,
                       categoryHasStockMap,
+                      groupedByCat[_outOfStockCategoryId]?.length ?? 0,
                     ),
                   ),
               ],
