@@ -646,6 +646,14 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                   itemBuilder: (context, index) {
                     final theme = Theme.of(context);
                     final item = order.items[index];
+                    final rawUnit = item.productUnit?.trim() ?? '';
+                    final unit = rawUnit.isNotEmpty ? rawUnit : 'دانە';
+                    final unitsPerCarton = item.unitsPerCarton ?? 1;
+                    final qtyText = Formatters.cleanNumberString(item.quantity);
+                    final quantityLabel =
+                        (unit != 'دانە' || unitsPerCarton > 1)
+                        ? '$qtyText $unit ($unitsPerCarton دانە)'
+                        : '$qtyText $unit';
                     return ListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: isCashVanCheckout
@@ -709,7 +717,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                         overflow: TextOverflow.ellipsis,
                       ),
                       subtitle: Text(
-                        '${item.productUnit ?? 'دانە'} = ${item.unitsPerCarton ?? 1} دانە   •   ${Formatters.currency(item.unitPrice)}',
+                        Formatters.currency(item.unitPrice),
                         style: AppTextStyles.caption.copyWith(
                           fontSize: 11,
                           color: theme.colorScheme.onSurfaceVariant,
@@ -725,7 +733,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '${Formatters.cleanNumberString(item.quantity)} ${item.productUnit ?? 'دانە'}',
+                            quantityLabel,
                             style: AppTextStyles.caption.copyWith(
                               fontWeight: FontWeight.bold,
                               color: theme.colorScheme.onSurfaceVariant,
