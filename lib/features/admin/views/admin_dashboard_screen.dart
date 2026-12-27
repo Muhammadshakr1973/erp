@@ -36,6 +36,8 @@ class AdminDashboardScreen extends ConsumerStatefulWidget {
 class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
   int? _activeSalesmanTooltipId;
   int? _activeCustomerChartTooltipId;
+  String _yearlyChartRoleFilter = 'all';
+  String? _activeYearlyChartTooltipKey;
   bool _showAllSpecialPriceAlerts = false;
   final GlobalKey _todayPlanKey = GlobalKey();
 
@@ -283,6 +285,11 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                   ],
                 ),
               ),
+              if (dashboardAsync.valueOrNull?.yearlyUsersPerformance != null)
+                _buildYearlyUsersPerformanceChart(
+                  context,
+                  dashboardAsync.valueOrNull!.yearlyUsersPerformance!,
+                ),
               const SizedBox(height: AppSpacing.sectionGap),
             ],
           ),
@@ -1402,6 +1409,949 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     );
   }
 
+  String _formatCompactCount(int value) {
+    final absVal = value.abs();
+    final sign = value < 0 ? '-' : '';
+    if (absVal >= 1000000) {
+      return '$sign${(absVal / 1000000).toStringAsFixed(1)}M';
+    }
+    if (absVal >= 10000) {
+      return '$sign${(absVal / 1000).toStringAsFixed(0)}k';
+    }
+    if (absVal >= 1000) {
+      final str = (absVal / 1000).toStringAsFixed(1);
+      return '$sign${str.endsWith('.0') ? str.substring(0, str.length - 2) : str}k';
+    }
+    return value.toString();
+  }
+
+  String _formatShortDayMonth(String isoDate) {
+    final parts = isoDate.split('-');
+    if (parts.length == 3) {
+      final month = int.tryParse(parts[1]) ?? 0;
+      final day = int.tryParse(parts[2]) ?? 0;
+      if (month > 0 && day > 0) {
+        return '$day/$month';
+      }
+    }
+    return isoDate;
+  }
+
+  double _niceYearlyYMax(int maxVal) {
+    if (maxVal <= 0) return 10.0;
+    if (maxVal <= 10) return (((maxVal / 2).ceil() * 2).toDouble()).clamp(4.0, 10.0);
+    if (maxVal <= 50) return ((maxVal / 10).ceil() * 10).toDouble();
+    if (maxVal <= 200) return ((maxVal / 40).ceil() * 40).toDouble();
+    if (maxVal <= 1000) return ((maxVal / 200).ceil() * 200).toDouble();
+    if (maxVal <= 10000) return ((maxVal / 2000).ceil() * 2000).toDouble();
+    if (maxVal <= 100000) return ((maxVal / 20000).ceil() * 20000).toDouble();
+    return ((maxVal / 200000).ceil() * 200000).toDouble();
+  }
+
+  Widget _buildGrowthBadge(BuildContext context, int current, int previous) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final successColor = isDark ? AppColors.successDark : AppColors.success;
+    final dangerColor = isDark ? AppColors.dangerDark : AppColors.danger;
+
+    String label;
+    Color color;
+    IconData? icon;
+
+    if (previous == 0 && current == 0) {
+      label = '0%';
+      color = theme.colorScheme.onSurfaceVariant;
+      icon = null;
+    } else if (previous == 0 && current > 0) {
+      label = 'نوێ';
+      color = successColor;
+      icon = Icons.arrow_upward_rounded;
+    } else {
+      final pct = ((current - previous) * 100.0) / previous.abs();
+      final formatted = pct.abs() >= 100
+          ? pct.abs().toStringAsFixed(0)
+          : pct.abs().toStringAsFixed(1);
+      final cleanPct = formatted.endsWith('.0')
+          ? formatted.substring(0, formatted.length - 2)
+          : formatted;
+      if (pct > 0) {
+        label = '+$cleanPct%';
+        color = successColor;
+        icon = Icons.trending_up_rounded;
+      } else if (pct < 0) {
+        label = '-$cleanPct%';
+        color = dangerColor;
+        icon = Icons.trending_down_rounded;
+      } else {
+        label = '0%';
+        color = theme.colorScheme.onSurfaceVariant;
+        icon = Icons.trending_flat_rounded;
+      }
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 12, color: color),
+            const SizedBox(width: 2),
+          ],
+          Text(
+            label,
+            style: AppTextStyles.caption.copyWith(
+              color: color,
+              fontSize: 10,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildYearlyUsersPerformanceChart(
+    BuildContext context,
+    YearlyUsersPerformance data,
+  ) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final thisYearColor = isDark ? AppColors.successDark : AppColors.success;
+    final lastYearColor = isDark ? AppColors.primaryDark : AppColors.primary;
+    final warehouseColor = isDark ? AppColors.infoDark : AppColors.info;
+    final driverColor = isDark ? AppColors.warningDark : AppColors.warning;
+    final overallColor = isDark ? AppColors.purpleDark : AppColors.purple;
+
+    final overallEntry = _YearlyChartEntry(
+      keyId: 'overall',
+      name: 'کۆی گشتی',
+      roleLabel: 'گشتی',
+      metricType: 'units',
+      unitLabel: 'یەکە',
+      thisYearValue: data.overall.totalUnitsThisYear,
+      lastYearValue: data.overall.totalUnitsLastYear,
+      secondaryThisYear: data.overall.totalProfitThisYear,
+      secondaryLastYear: data.overall.totalProfitLastYear,
+      ordersThisYear: data.overall.totalOrdersThisYear,
+      ordersLastYear: data.overall.totalOrdersLastYear,
+      accentColor: overallColor,
+    );
+
+    final userEntries = data.users.map((u) {
+      String roleLabel;
+      Color accent;
+      switch (u.role) {
+        case 'warehouse':
+          roleLabel = 'کۆگا';
+          accent = warehouseColor;
+          break;
+        case 'driver':
+          roleLabel = 'شۆفێر';
+          accent = driverColor;
+          break;
+        default:
+          roleLabel = 'مەندوب';
+          accent = theme.colorScheme.primary;
+      }
+      return _YearlyChartEntry(
+        keyId: '${u.role}_${u.userId}',
+        name: u.name,
+        roleLabel: roleLabel,
+        metricType: u.metricType,
+        unitLabel: u.unitLabel,
+        thisYearValue: u.thisYearValue,
+        lastYearValue: u.lastYearValue,
+        secondaryThisYear: u.secondaryThisYear,
+        secondaryLastYear: u.secondaryLastYear,
+        ordersThisYear: u.ordersThisYear,
+        ordersLastYear: u.ordersLastYear,
+        accentColor: accent,
+        rawRole: u.role,
+      );
+    }).toList();
+
+    final List<_YearlyChartEntry> entries;
+    final bool isMixedScale = _yearlyChartRoleFilter == 'all';
+    if (_yearlyChartRoleFilter == 'salesman') {
+      entries = [
+        overallEntry,
+        ...userEntries.where((e) => e.rawRole == 'salesman'),
+      ];
+    } else if (_yearlyChartRoleFilter == 'warehouse') {
+      entries = userEntries.where((e) => e.rawRole == 'warehouse').toList();
+    } else if (_yearlyChartRoleFilter == 'driver') {
+      entries = userEntries.where((e) => e.rawRole == 'driver').toList();
+    } else {
+      entries = [overallEntry, ...userEntries];
+    }
+
+    // Group maximums so mixed metrics on 'all' stay visually balanced and honest
+    final Map<String, double> groupMaxByMetric = {};
+    for (final e in entries) {
+      final candidate = e.thisYearValue > e.lastYearValue
+          ? e.thisYearValue
+          : e.lastYearValue;
+      final prevMax = groupMaxByMetric[e.metricType] ?? 0.0;
+      if (candidate.toDouble() > prevMax) {
+        groupMaxByMetric[e.metricType] = candidate.toDouble();
+      }
+    }
+
+    int singleMaxInt = 0;
+    if (!isMixedScale) {
+      for (final e in entries) {
+        if (e.thisYearValue > singleMaxInt) singleMaxInt = e.thisYearValue;
+        if (e.lastYearValue > singleMaxInt) singleMaxInt = e.lastYearValue;
+      }
+    }
+    final double singleYMax = _niceYearlyYMax(singleMaxInt);
+    final List<String> yAxisLabels = isMixedScale
+        ? const ['100%', '75%', '50%', '25%', '0%']
+        : List.generate(
+            5,
+            (i) => _formatCompactCount((singleYMax - (i * (singleYMax / 4))).round()),
+          );
+
+    final periodEndShort = _formatShortDayMonth(data.periodEndThisYear);
+
+    _YearlyChartEntry? activeEntry;
+    if (_activeYearlyChartTooltipKey != null) {
+      for (final e in entries) {
+        if (e.keyId == _activeYearlyChartTooltipKey) {
+          activeEntry = e;
+          break;
+        }
+      }
+    }
+
+    String unitAxisTitle;
+    switch (_yearlyChartRoleFilter) {
+      case 'salesman':
+        unitAxisTitle = 'یەکە';
+        break;
+      case 'warehouse':
+        unitAxisTitle = 'کاڵای پاکەتکراو';
+        break;
+      case 'driver':
+        unitAxisTitle = 'پسوڵەی گەیاندراو';
+        break;
+      default:
+        unitAxisTitle = 'ڕێژە بەپێی هەر بەشێک';
+    }
+
+    final filterTabs = <({String key, String label})>[
+      (key: 'all', label: 'هەموو'),
+      (key: 'salesman', label: 'مەندوب'),
+      (key: 'warehouse', label: 'کۆگا'),
+      (key: 'driver', label: 'شۆفێر'),
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.md),
+      child: AppCard(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Header Row
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.primary.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Icon(
+                            Icons.insights_rounded,
+                            color: theme.colorScheme.primary,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'بەراوردی کاری ساڵانەی کارمەندان',
+                                style: AppTextStyles.bodyBold,
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'لە 1/1 تاوەکو $periodEndShort • ${data.currentYear} بەرامبەر ${data.lastYear}',
+                                style: AppTextStyles.caption.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              // Overall YTD KPI Summary Strip
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _buildYearlySummaryTile(
+                    context: context,
+                    title: 'کۆی گشتی یەکە',
+                    thisYearValue: data.overall.totalUnitsThisYear,
+                    lastYearValue: data.overall.totalUnitsLastYear,
+                    unitLabel: 'یەکە',
+                    accentColor: overallColor,
+                    currentYear: data.currentYear,
+                    lastYear: data.lastYear,
+                  ),
+                  _buildYearlySummaryTile(
+                    context: context,
+                    title: 'کاڵای پاکەتکراو',
+                    thisYearValue: data.overall.totalPackedItemsThisYear,
+                    lastYearValue: data.overall.totalPackedItemsLastYear,
+                    unitLabel: 'کاڵا',
+                    accentColor: warehouseColor,
+                    currentYear: data.currentYear,
+                    lastYear: data.lastYear,
+                  ),
+                  _buildYearlySummaryTile(
+                    context: context,
+                    title: 'پسوڵەی گەیاندراو',
+                    thisYearValue: data.overall.totalDeliveredInvoicesThisYear,
+                    lastYearValue: data.overall.totalDeliveredInvoicesLastYear,
+                    unitLabel: 'پسوڵە',
+                    accentColor: driverColor,
+                    currentYear: data.currentYear,
+                    lastYear: data.lastYear,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              // Role Filter Switcher
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: filterTabs.map((tab) {
+                    final selected = _yearlyChartRoleFilter == tab.key;
+                    return Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: ChoiceChip(
+                        label: Text(
+                          tab.label,
+                          style: AppTextStyles.caption.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: selected
+                                ? Colors.white
+                                : theme.colorScheme.onSurface,
+                          ),
+                        ),
+                        selected: selected,
+                        showCheckmark: false,
+                        selectedColor: theme.colorScheme.primary,
+                        backgroundColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+                        side: BorderSide(
+                          color: selected
+                              ? theme.colorScheme.primary
+                              : theme.colorScheme.outline.withValues(alpha: 0.25),
+                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (_) {
+                          setState(() {
+                            _yearlyChartRoleFilter = tab.key;
+                            _activeYearlyChartTooltipKey = null;
+                          });
+                        },
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              const SizedBox(height: 10),
+
+              // Legend & Axis Description
+              Wrap(
+                spacing: 14,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 12,
+                        height: 12,
+                        decoration: BoxDecoration(
+                          color: thisYearColor,
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'ئەمساڵ (${data.currentYear})',
+                        style: AppTextStyles.caption.copyWith(fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 12,
+                        height: 12,
+                        decoration: BoxDecoration(
+                          color: lastYearColor,
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'ساڵی ڕابردوو (${data.lastYear})',
+                        style: AppTextStyles.caption.copyWith(fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    '• $unitAxisTitle',
+                    style: AppTextStyles.caption.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontSize: 10,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+
+              // Interactive Selected Bar Detail Card
+              if (activeEntry != null)
+                Container(
+                  margin: const EdgeInsets.only(bottom: AppSpacing.md),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: activeEntry.accentColor.withValues(alpha: 0.55),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.1),
+                        blurRadius: 4,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Flexible(
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  activeEntry.keyId == 'overall'
+                                      ? Icons.analytics_outlined
+                                      : Icons.person_outline_rounded,
+                                  size: 16,
+                                  color: activeEntry.accentColor,
+                                ),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    activeEntry.name,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTextStyles.bodyBold.copyWith(
+                                      color: activeEntry.accentColor,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                  decoration: BoxDecoration(
+                                    color: activeEntry.accentColor.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    activeEntry.roleLabel,
+                                    style: AppTextStyles.caption.copyWith(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      color: activeEntry.accentColor,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          // Close button at top-left in RTL layout
+                          InkWell(
+                            onTap: () {
+                              setState(() {
+                                _activeYearlyChartTooltipKey = null;
+                              });
+                            },
+                            borderRadius: BorderRadius.circular(12),
+                            child: Padding(
+                              padding: const EdgeInsets.all(2.0),
+                              child: Icon(
+                                Icons.close,
+                                size: 16,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 14,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  color: thisYearColor,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'ئەمساڵ (${data.currentYear}): ${Formatters.number(activeEntry.thisYearValue)} ${activeEntry.unitLabel}',
+                                style: AppTextStyles.bodyMedium.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  color: lastYearColor,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'ساڵی ڕابردوو (${data.lastYear}): ${Formatters.number(activeEntry.lastYearValue)} ${activeEntry.unitLabel}',
+                                style: AppTextStyles.bodyMedium.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                          _buildGrowthBadge(
+                            context,
+                            activeEntry.thisYearValue,
+                            activeEntry.lastYearValue,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      if (activeEntry.metricType == 'units')
+                        Text(
+                          'قازانج: ${Formatters.currency(activeEntry.secondaryThisYear)} (${data.currentYear})  •  ${Formatters.currency(activeEntry.secondaryLastYear)} (${data.lastYear})  •  پسوڵە: ${activeEntry.ordersThisYear} / ${activeEntry.ordersLastYear}',
+                          style: AppTextStyles.caption.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            fontSize: 10,
+                          ),
+                        )
+                      else if (activeEntry.metricType == 'packed_items')
+                        Text(
+                          'دێڕی کاڵا: ${activeEntry.secondaryThisYear} / ${activeEntry.secondaryLastYear}  •  پسوڵەی پاکەتکراو: ${activeEntry.ordersThisYear} / ${activeEntry.ordersLastYear}',
+                          style: AppTextStyles.caption.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            fontSize: 10,
+                          ),
+                        )
+                      else
+                        Text(
+                          'ژمارەی گەشتەکان: ${activeEntry.secondaryThisYear} (${data.currentYear})  •  ${activeEntry.secondaryLastYear} (${data.lastYear})',
+                          style: AppTextStyles.caption.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            fontSize: 10,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+
+              // Grouped Bar Chart Body
+              if (entries.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 28),
+                  child: Center(
+                    child: Text(
+                      'هیچ داتایەک بۆ ئەم بەشە لەم ماوەیەدا تۆمار نەکراوە',
+                      style: AppTextStyles.caption.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                )
+              else
+                SizedBox(
+                  height: 245,
+                  child: Row(
+                    children: [
+                      // Y-Axis labels
+                      Padding(
+                        padding: const EdgeInsets.only(top: 18, bottom: 42),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: yAxisLabels.map((label) {
+                            return SizedBox(
+                              width: 44,
+                              child: Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: Text(
+                                  label,
+                                  textAlign: TextAlign.end,
+                                  style: AppTextStyles.caption.copyWith(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+
+                      // Horizontal scrollable bars area
+                      Expanded(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: SizedBox(
+                            width: (entries.length * 88.0 + 24.0) < 240.0
+                                ? 240.0
+                                : (entries.length * 88.0 + 24.0),
+                            height: 245,
+                            child: Stack(
+                              children: [
+                                // Gridlines
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 18, bottom: 42),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    children: List.generate(5, (index) {
+                                      return Expanded(
+                                        child: Container(
+                                          width: double.infinity,
+                                          decoration: BoxDecoration(
+                                            border: Border(
+                                              bottom: BorderSide(
+                                                color: Colors.grey.withValues(alpha: 0.16),
+                                                width: 1,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    }),
+                                  ),
+                                ),
+
+                                // Bars
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                                  child: Row(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: entries.map((entry) {
+                                      final denom = isMixedScale
+                                          ? (groupMaxByMetric[entry.metricType] ?? 0.0)
+                                          : singleYMax;
+                                      const double maxBarHeight = 180.0;
+                                      final double thisYearRatio = denom <= 0
+                                          ? 0.0
+                                          : (entry.thisYearValue <= 0
+                                              ? 0.0
+                                              : (entry.thisYearValue / denom).clamp(0.04, 1.0));
+                                      final double lastYearRatio = denom <= 0
+                                          ? 0.0
+                                          : (entry.lastYearValue <= 0
+                                              ? 0.0
+                                              : (entry.lastYearValue / denom).clamp(0.04, 1.0));
+                                      final double thisYearBarHeight = entry.thisYearValue <= 0
+                                          ? 3.0
+                                          : (maxBarHeight * thisYearRatio).clamp(4.0, maxBarHeight);
+                                      final double lastYearBarHeight = entry.lastYearValue <= 0
+                                          ? 3.0
+                                          : (maxBarHeight * lastYearRatio).clamp(4.0, maxBarHeight);
+                                      final isSelected = entry.keyId == _activeYearlyChartTooltipKey;
+
+                                      return GestureDetector(
+                                        onTap: () {
+                                          setState(() {
+                                            if (_activeYearlyChartTooltipKey == entry.keyId) {
+                                              _activeYearlyChartTooltipKey = null;
+                                            } else {
+                                              _activeYearlyChartTooltipKey = entry.keyId;
+                                            }
+                                          });
+                                        },
+                                        child: Container(
+                                          margin: const EdgeInsets.symmetric(horizontal: 6),
+                                          width: 76,
+                                          child: Column(
+                                            mainAxisAlignment: MainAxisAlignment.end,
+                                            children: [
+                                              Expanded(
+                                                child: Row(
+                                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                                  mainAxisAlignment: MainAxisAlignment.center,
+                                                  children: [
+                                                    // This Year Bar + compact top label
+                                                    Expanded(
+                                                      child: Column(
+                                                        mainAxisAlignment: MainAxisAlignment.end,
+                                                        children: [
+                                                          Text(
+                                                            _formatCompactCount(entry.thisYearValue),
+                                                            maxLines: 1,
+                                                            overflow: TextOverflow.visible,
+                                                            style: TextStyle(
+                                                              fontSize: 9,
+                                                              fontWeight: FontWeight.bold,
+                                                              color: thisYearColor,
+                                                              height: 1.2,
+                                                            ),
+                                                          ),
+                                                          const SizedBox(height: 2),
+                                                          AnimatedContainer(
+                                                            duration: const Duration(milliseconds: 280),
+                                                            curve: Curves.easeOutCubic,
+                                                            height: thisYearBarHeight,
+                                                            decoration: BoxDecoration(
+                                                              color: entry.thisYearValue <= 0
+                                                                  ? thisYearColor.withValues(alpha: 0.25)
+                                                                  : thisYearColor,
+                                                              borderRadius: const BorderRadius.only(
+                                                                topLeft: Radius.circular(4),
+                                                                topRight: Radius.circular(4),
+                                                              ),
+                                                              border: isSelected
+                                                                  ? Border.all(
+                                                                      color: isDark ? Colors.white : Colors.black87,
+                                                                      width: 1.4,
+                                                                    )
+                                                                  : null,
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 4),
+                                                    // Last Year Bar + compact top label
+                                                    Expanded(
+                                                      child: Column(
+                                                        mainAxisAlignment: MainAxisAlignment.end,
+                                                        children: [
+                                                          Text(
+                                                            _formatCompactCount(entry.lastYearValue),
+                                                            maxLines: 1,
+                                                            overflow: TextOverflow.visible,
+                                                            style: TextStyle(
+                                                              fontSize: 9,
+                                                              fontWeight: FontWeight.bold,
+                                                              color: lastYearColor,
+                                                              height: 1.2,
+                                                            ),
+                                                          ),
+                                                          const SizedBox(height: 2),
+                                                          AnimatedContainer(
+                                                            duration: const Duration(milliseconds: 280),
+                                                            curve: Curves.easeOutCubic,
+                                                            height: lastYearBarHeight,
+                                                            decoration: BoxDecoration(
+                                                              color: entry.lastYearValue <= 0
+                                                                  ? lastYearColor.withValues(alpha: 0.25)
+                                                                  : lastYearColor,
+                                                              borderRadius: const BorderRadius.only(
+                                                                topLeft: Radius.circular(4),
+                                                                topRight: Radius.circular(4),
+                                                              ),
+                                                              border: isSelected
+                                                                  ? Border.all(
+                                                                      color: isDark ? Colors.white : Colors.black87,
+                                                                      width: 1.4,
+                                                                    )
+                                                                  : null,
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              const SizedBox(height: 6),
+                                              SizedBox(
+                                                height: 36,
+                                                child: Column(
+                                                  mainAxisAlignment: MainAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      entry.name,
+                                                      textAlign: TextAlign.center,
+                                                      maxLines: 1,
+                                                      overflow: TextOverflow.ellipsis,
+                                                      style: AppTextStyles.caption.copyWith(
+                                                        fontSize: 10,
+                                                        fontWeight: isSelected || entry.keyId == 'overall'
+                                                            ? FontWeight.bold
+                                                            : FontWeight.normal,
+                                                        color: isSelected
+                                                            ? theme.colorScheme.primary
+                                                            : theme.colorScheme.onSurface,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 2),
+                                                    Container(
+                                                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                                      decoration: BoxDecoration(
+                                                        color: entry.accentColor.withValues(alpha: 0.14),
+                                                        borderRadius: BorderRadius.circular(4),
+                                                      ),
+                                                      child: Text(
+                                                        isMixedScale
+                                                            ? '${entry.roleLabel} • ${entry.unitLabel}'
+                                                            : entry.roleLabel,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow.ellipsis,
+                                                        style: TextStyle(
+                                                          fontSize: 8.5,
+                                                          fontWeight: FontWeight.bold,
+                                                          color: entry.accentColor,
+                                                          height: 1.15,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      );
+                                    }).toList(),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+              if (isMixedScale && entries.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'تێبینی: بەرزی ستوونەکان لە دۆخی "هەموو" بەپێی قەبارەی هەر بەشێک ڕێکخراوە؛ بۆ وردەکاری ژمارەکان کلیک لە هەر ستوونێک بکە یان بەشەکە هەڵبژێرە.',
+                  style: AppTextStyles.caption.copyWith(
+                    fontSize: 10,
+                    color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildYearlySummaryTile({
+    required BuildContext context,
+    required String title,
+    required int thisYearValue,
+    required int lastYearValue,
+    required String unitLabel,
+    required Color accentColor,
+    required int currentYear,
+    required int lastYear,
+  }) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: accentColor.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: accentColor.withValues(alpha: 0.25),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                title,
+                style: AppTextStyles.caption.copyWith(
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                  color: accentColor,
+                ),
+              ),
+              const SizedBox(width: 6),
+              _buildGrowthBadge(context, thisYearValue, lastYearValue),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Text(
+            '${Formatters.number(thisYearValue)} $unitLabel ($currentYear) / ${Formatters.number(lastYearValue)} ($lastYear)',
+            style: AppTextStyles.caption.copyWith(
+              fontSize: 10.5,
+              fontWeight: FontWeight.bold,
+              color: theme.colorScheme.onSurface,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildTodaySalesmenPlanList(BuildContext context, List<_TodayAssignment> assignments) {
     final theme = Theme.of(context);
     return Container(
@@ -1575,5 +2525,37 @@ class _TodayAssignment {
     required this.routeName,
     this.routeColor,
     required this.customersCount,
+  });
+}
+
+class _YearlyChartEntry {
+  final String keyId;
+  final String name;
+  final String roleLabel;
+  final String rawRole;
+  final String metricType;
+  final String unitLabel;
+  final int thisYearValue;
+  final int lastYearValue;
+  final int secondaryThisYear;
+  final int secondaryLastYear;
+  final int ordersThisYear;
+  final int ordersLastYear;
+  final Color accentColor;
+
+  const _YearlyChartEntry({
+    required this.keyId,
+    required this.name,
+    required this.roleLabel,
+    this.rawRole = 'overall',
+    required this.metricType,
+    required this.unitLabel,
+    required this.thisYearValue,
+    required this.lastYearValue,
+    required this.secondaryThisYear,
+    required this.secondaryLastYear,
+    required this.ordersThisYear,
+    required this.ordersLastYear,
+    required this.accentColor,
   });
 }

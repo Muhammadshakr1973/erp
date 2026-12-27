@@ -181,6 +181,9 @@ class ReportController extends Controller
 
         $data['low_margin_special_price_alerts'] = $lowMarginSpecialPriceAlerts;
 
+        // 12. Real-time YTD performance comparison for all staff (Jan 1 to today: this year vs last year)
+        $data['yearly_users_performance'] = $this->reportService->getYearlyUsersPerformance();
+
         return response()->json([
             'message' => 'ئامارەکانی داشبۆرد',
             'data' => $data

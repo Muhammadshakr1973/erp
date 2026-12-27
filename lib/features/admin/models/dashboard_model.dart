@@ -13,6 +13,7 @@ class DashboardModel {
   final String? lastCollectionDriver;
   final List<TodaySalesmanPlanItem> todaySalesmenPlan;
   final List<LowMarginSpecialPriceAlert> lowMarginSpecialPriceAlerts;
+  final YearlyUsersPerformance? yearlyUsersPerformance;
 
   DashboardModel({
     required this.monthlySales,
@@ -29,6 +30,7 @@ class DashboardModel {
     this.lastCollectionDriver,
     this.todaySalesmenPlan = const [],
     this.lowMarginSpecialPriceAlerts = const [],
+    this.yearlyUsersPerformance,
   });
 
   factory DashboardModel.fromJson(Map<String, dynamic> json) {
@@ -41,6 +43,11 @@ class DashboardModel {
     final parsedAlerts = rawAlerts
         .map((item) => LowMarginSpecialPriceAlert.fromJson(Map<String, dynamic>.from(item)))
         .toList();
+
+    final rawYearly = json['yearly_users_performance'];
+    final parsedYearly = rawYearly is Map
+        ? YearlyUsersPerformance.fromJson(Map<String, dynamic>.from(rawYearly))
+        : null;
 
     return DashboardModel(
       monthlySales:
@@ -68,6 +75,7 @@ class DashboardModel {
       lastCollectionDriver: json['last_collection_driver']?.toString(),
       todaySalesmenPlan: parsedPlan,
       lowMarginSpecialPriceAlerts: parsedAlerts,
+      yearlyUsersPerformance: parsedYearly,
     );
   }
 
@@ -86,6 +94,7 @@ class DashboardModel {
     String? lastCollectionDriver,
     List<TodaySalesmanPlanItem>? todaySalesmenPlan,
     List<LowMarginSpecialPriceAlert>? lowMarginSpecialPriceAlerts,
+    YearlyUsersPerformance? yearlyUsersPerformance,
   }) {
     return DashboardModel(
       monthlySales: monthlySales ?? this.monthlySales,
@@ -102,6 +111,7 @@ class DashboardModel {
       lastCollectionDriver: lastCollectionDriver ?? this.lastCollectionDriver,
       todaySalesmenPlan: todaySalesmenPlan ?? this.todaySalesmenPlan,
       lowMarginSpecialPriceAlerts: lowMarginSpecialPriceAlerts ?? this.lowMarginSpecialPriceAlerts,
+      yearlyUsersPerformance: yearlyUsersPerformance ?? this.yearlyUsersPerformance,
     );
   }
 }
@@ -199,6 +209,146 @@ class LowMarginSpecialPriceAlert {
       unitPrice: parseInt(json['unit_price']),
       costPrice: parseInt(json['cost_price']),
       profitMargin: parseInt(json['profit_margin']),
+    );
+  }
+}
+
+class YearlyUsersPerformance {
+  final int currentYear;
+  final int lastYear;
+  final String periodStartThisYear;
+  final String periodEndThisYear;
+  final String periodStartLastYear;
+  final String periodEndLastYear;
+  final YearlyOverallSummary overall;
+  final List<YearlyUserPerformanceItem> users;
+
+  const YearlyUsersPerformance({
+    required this.currentYear,
+    required this.lastYear,
+    required this.periodStartThisYear,
+    required this.periodEndThisYear,
+    required this.periodStartLastYear,
+    required this.periodEndLastYear,
+    required this.overall,
+    this.users = const [],
+  });
+
+  factory YearlyUsersPerformance.fromJson(Map<String, dynamic> json) {
+    int parseInt(dynamic v) =>
+        (v is num) ? v.toInt() : (int.tryParse(v?.toString() ?? '0') ?? 0);
+
+    final rawOverall = json['overall'];
+    final rawUsers = json['users'] as List? ?? [];
+
+    return YearlyUsersPerformance(
+      currentYear: parseInt(json['current_year']),
+      lastYear: parseInt(json['last_year']),
+      periodStartThisYear: json['period_start_this_year']?.toString() ?? '',
+      periodEndThisYear: json['period_end_this_year']?.toString() ?? '',
+      periodStartLastYear: json['period_start_last_year']?.toString() ?? '',
+      periodEndLastYear: json['period_end_last_year']?.toString() ?? '',
+      overall: rawOverall is Map
+          ? YearlyOverallSummary.fromJson(Map<String, dynamic>.from(rawOverall))
+          : const YearlyOverallSummary(),
+      users: rawUsers
+          .whereType<Map>()
+          .map((e) => YearlyUserPerformanceItem.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+    );
+  }
+}
+
+class YearlyOverallSummary {
+  final int totalUnitsThisYear;
+  final int totalUnitsLastYear;
+  final int totalProfitThisYear;
+  final int totalProfitLastYear;
+  final int totalOrdersThisYear;
+  final int totalOrdersLastYear;
+  final int totalPackedItemsThisYear;
+  final int totalPackedItemsLastYear;
+  final int totalDeliveredInvoicesThisYear;
+  final int totalDeliveredInvoicesLastYear;
+
+  const YearlyOverallSummary({
+    this.totalUnitsThisYear = 0,
+    this.totalUnitsLastYear = 0,
+    this.totalProfitThisYear = 0,
+    this.totalProfitLastYear = 0,
+    this.totalOrdersThisYear = 0,
+    this.totalOrdersLastYear = 0,
+    this.totalPackedItemsThisYear = 0,
+    this.totalPackedItemsLastYear = 0,
+    this.totalDeliveredInvoicesThisYear = 0,
+    this.totalDeliveredInvoicesLastYear = 0,
+  });
+
+  factory YearlyOverallSummary.fromJson(Map<String, dynamic> json) {
+    int parseInt(dynamic v) =>
+        (v is num) ? v.toInt() : (int.tryParse(v?.toString() ?? '0') ?? 0);
+
+    return YearlyOverallSummary(
+      totalUnitsThisYear: parseInt(json['total_units_this_year']),
+      totalUnitsLastYear: parseInt(json['total_units_last_year']),
+      totalProfitThisYear: parseInt(json['total_profit_this_year']),
+      totalProfitLastYear: parseInt(json['total_profit_last_year']),
+      totalOrdersThisYear: parseInt(json['total_orders_this_year']),
+      totalOrdersLastYear: parseInt(json['total_orders_last_year']),
+      totalPackedItemsThisYear: parseInt(json['total_packed_items_this_year']),
+      totalPackedItemsLastYear: parseInt(json['total_packed_items_last_year']),
+      totalDeliveredInvoicesThisYear: parseInt(json['total_delivered_invoices_this_year']),
+      totalDeliveredInvoicesLastYear: parseInt(json['total_delivered_invoices_last_year']),
+    );
+  }
+}
+
+class YearlyUserPerformanceItem {
+  final int userId;
+  final String name;
+  final String role;
+  final String metricType;
+  final String metricLabel;
+  final String unitLabel;
+  final int thisYearValue;
+  final int lastYearValue;
+  final int secondaryThisYear;
+  final int secondaryLastYear;
+  final int ordersThisYear;
+  final int ordersLastYear;
+
+  const YearlyUserPerformanceItem({
+    required this.userId,
+    required this.name,
+    required this.role,
+    required this.metricType,
+    required this.metricLabel,
+    required this.unitLabel,
+    required this.thisYearValue,
+    required this.lastYearValue,
+    this.secondaryThisYear = 0,
+    this.secondaryLastYear = 0,
+    this.ordersThisYear = 0,
+    this.ordersLastYear = 0,
+  });
+
+  factory YearlyUserPerformanceItem.fromJson(Map<String, dynamic> json) {
+    int parseInt(dynamic v) =>
+        (v is num) ? v.toInt() : (int.tryParse(v?.toString() ?? '0') ?? 0);
+
+    return YearlyUserPerformanceItem(
+      userId: parseInt(json['user_id']),
+      name: json['name']?.toString() ?? '',
+      role: json['role']?.toString() ?? '',
+      metricType: json['metric_type']?.toString() ?? '',
+      metricLabel: json['metric_label']?.toString() ?? '',
+      unitLabel: json['unit_label']?.toString() ?? '',
+      thisYearValue: parseInt(json['this_year_value']),
+      lastYearValue: parseInt(json['last_year_value']),
+      secondaryThisYear: parseInt(json['secondary_this_year']),
+      secondaryLastYear: parseInt(json['secondary_last_year']),
+      ordersThisYear: parseInt(json['orders_this_year']),
+      ordersLastYear: parseInt(json['orders_last_year']),
     );
   }
 }

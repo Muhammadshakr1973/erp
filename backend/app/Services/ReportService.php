@@ -931,4 +931,326 @@ class ReportService
             $query->whereHas('customer', fn($c) => $c->where('price_type', $filters['price_tier']));
         }
     }
+
+    /**
+     * به‌راوردی کاری ساڵانەی هەموو بەکارهێنەران (لە ١ی ١ تاوەکو ئەمڕۆ - ئەمساڵ بەرامبەر ساڵی ڕابردوو)
+     * Year-to-date comparison across salesmen (units = round(profit/1000)), warehouse staff
+     * (packed item quantities), drivers (delivered invoices), and overall total units.
+     */
+    public function getYearlyUsersPerformance(): array
+    {
+        $now = Carbon::now();
+        $thisYearStart = $now->copy()->startOfYear()->startOfDay();
+        $thisYearEnd = $now->copy()->endOfDay();
+
+        $lastYearSameDay = $now->copy()->subYearNoOverflow();
+        $lastYearStart = $lastYearSameDay->copy()->startOfYear()->startOfDay();
+        $lastYearEnd = $lastYearSameDay->copy()->endOfDay();
+
+        $thisYearStartStr = $thisYearStart->toDateTimeString();
+        $thisYearEndStr = $thisYearEnd->toDateTimeString();
+        $thisYearStartDate = $thisYearStart->toDateString();
+        $thisYearEndDate = $thisYearEnd->toDateString();
+
+        $lastYearStartStr = $lastYearStart->toDateTimeString();
+        $lastYearEndStr = $lastYearEnd->toDateTimeString();
+        $lastYearStartDate = $lastYearStart->toDateString();
+        $lastYearEndDate = $lastYearEnd->toDateString();
+
+        $deliveredStatuses = [
+            SalesOrder::STATUS_DELIVERED,
+            SalesOrder::STATUS_CONFIRMED,
+            'delivered',
+            'confirmed',
+        ];
+        $cancelledStatuses = [
+            SalesOrder::STATUS_CANCELLED,
+            'cancelled',
+        ];
+        $deliveredTripStatuses = [
+            \App\Models\DeliveryTripOrder::STATUS_DELIVERED,
+            \App\Models\DeliveryTripOrder::STATUS_DELIVERED_LOWER,
+        ];
+
+        $applyOrderPeriod = static function ($query, string $startDt, string $endDt, string $startDate, string $endDate): void {
+            $query->where(function ($q) use ($startDt, $endDt, $startDate, $endDate) {
+                $q->whereBetween('delivered_at', [$startDt, $endDt])
+                  ->orWhere(function ($q2) use ($startDate, $endDate) {
+                      $q2->whereNull('delivered_at')
+                         ->whereBetween('order_date', [$startDate, $endDate]);
+                  });
+            });
+        };
+
+        // 1. Overall totals (all delivered/confirmed orders regardless of creator role)
+        $overallThisYear = SalesOrder::whereIn('status', $deliveredStatuses);
+        $applyOrderPeriod($overallThisYear, $thisYearStartStr, $thisYearEndStr, $thisYearStartDate, $thisYearEndDate);
+        $overallThisYearRow = $overallThisYear
+            ->selectRaw('COALESCE(SUM(total_profit), 0) as total_profit, COUNT(*) as orders_count')
+            ->first();
+
+        $overallLastYear = SalesOrder::whereIn('status', $deliveredStatuses);
+        $applyOrderPeriod($overallLastYear, $lastYearStartStr, $lastYearEndStr, $lastYearStartDate, $lastYearEndDate);
+        $overallLastYearRow = $overallLastYear
+            ->selectRaw('COALESCE(SUM(total_profit), 0) as total_profit, COUNT(*) as orders_count')
+            ->first();
+
+        $overallProfitThisYear = (int) ($overallThisYearRow->total_profit ?? 0);
+        $overallProfitLastYear = (int) ($overallLastYearRow->total_profit ?? 0);
+        $overallUnitsThisYear = (int) round($overallProfitThisYear / 1000);
+        $overallUnitsLastYear = (int) round($overallProfitLastYear / 1000);
+        $overallOrdersThisYear = (int) ($overallThisYearRow->orders_count ?? 0);
+        $overallOrdersLastYear = (int) ($overallLastYearRow->orders_count ?? 0);
+
+        // 2. Load staff users for salesman, warehouse, and driver roles
+        $staffRoles = [
+            \App\Models\Role::SALESMAN,
+            \App\Models\Role::WAREHOUSE,
+            \App\Models\Role::DRIVER,
+        ];
+        $staffUsers = User::with('role:id,name')
+            ->whereHas('role', fn($q) => $q->whereIn('name', $staffRoles))
+            ->orderBy('name')
+            ->get(['id', 'name', 'role_id', 'is_active']);
+
+        $salesmen = $staffUsers->filter(fn($u) => strtolower($u->role?->name ?? '') === \App\Models\Role::SALESMAN)->values();
+        $warehouseUsers = $staffUsers->filter(fn($u) => strtolower($u->role?->name ?? '') === \App\Models\Role::WAREHOUSE)->values();
+        $drivers = $staffUsers->filter(fn($u) => strtolower($u->role?->name ?? '') === \App\Models\Role::DRIVER)->values();
+
+        $items = [];
+
+        // 3. Salesmen: profit units (round(total_profit / 1000))
+        $salesmanIds = $salesmen->pluck('id')->all();
+        if (!empty($salesmanIds)) {
+            $smThisYearQuery = SalesOrder::whereIn('salesman_id', $salesmanIds)
+                ->whereIn('status', $deliveredStatuses);
+            $applyOrderPeriod($smThisYearQuery, $thisYearStartStr, $thisYearEndStr, $thisYearStartDate, $thisYearEndDate);
+            $smThisYear = $smThisYearQuery
+                ->selectRaw('salesman_id, COALESCE(SUM(total_profit), 0) as total_profit, COUNT(*) as orders_count')
+                ->groupBy('salesman_id')
+                ->get()
+                ->keyBy('salesman_id');
+
+            $smLastYearQuery = SalesOrder::whereIn('salesman_id', $salesmanIds)
+                ->whereIn('status', $deliveredStatuses);
+            $applyOrderPeriod($smLastYearQuery, $lastYearStartStr, $lastYearEndStr, $lastYearStartDate, $lastYearEndDate);
+            $smLastYear = $smLastYearQuery
+                ->selectRaw('salesman_id, COALESCE(SUM(total_profit), 0) as total_profit, COUNT(*) as orders_count')
+                ->groupBy('salesman_id')
+                ->get()
+                ->keyBy('salesman_id');
+
+            $salesmanItems = [];
+            foreach ($salesmen as $user) {
+                $tyRow = $smThisYear->get($user->id);
+                $lyRow = $smLastYear->get($user->id);
+                $tyProfit = (int) ($tyRow->total_profit ?? 0);
+                $lyProfit = (int) ($lyRow->total_profit ?? 0);
+                $tyOrders = (int) ($tyRow->orders_count ?? 0);
+                $lyOrders = (int) ($lyRow->orders_count ?? 0);
+                $tyUnits = (int) round($tyProfit / 1000);
+                $lyUnits = (int) round($lyProfit / 1000);
+
+                if (!$user->is_active && $tyUnits === 0 && $lyUnits === 0 && $tyOrders === 0 && $lyOrders === 0) {
+                    continue;
+                }
+
+                $salesmanItems[] = [
+                    'user_id'             => (int) $user->id,
+                    'name'                => (string) $user->name,
+                    'role'                => \App\Models\Role::SALESMAN,
+                    'metric_type'         => 'units',
+                    'metric_label'        => 'یەکەی بەدەستهاتوو',
+                    'unit_label'          => 'یەکە',
+                    'this_year_value'     => $tyUnits,
+                    'last_year_value'     => $lyUnits,
+                    'secondary_this_year' => $tyProfit,
+                    'secondary_last_year' => $lyProfit,
+                    'orders_this_year'    => $tyOrders,
+                    'orders_last_year'    => $lyOrders,
+                ];
+            }
+
+            usort($salesmanItems, fn($a, $b) => ($b['this_year_value'] <=> $a['this_year_value'])
+                ?: ($b['last_year_value'] <=> $a['last_year_value'])
+                ?: strcmp($a['name'], $b['name']));
+            $items = array_merge($items, $salesmanItems);
+        }
+
+        // 4. Warehouse staff: packed item quantities (excluding cancelled/deleted orders)
+        $warehouseUserIds = $warehouseUsers->pluck('id')->all();
+        $totalPackedThisYear = 0;
+        $totalPackedLastYear = 0;
+        if (!empty($warehouseUserIds)) {
+            $whBase = fn() => DB::table('sales_order_items')
+                ->join('sales_orders', 'sales_order_items.sales_order_id', '=', 'sales_orders.id')
+                ->whereNull('sales_order_items.deleted_at')
+                ->whereNull('sales_orders.deleted_at')
+                ->whereNotIn('sales_orders.status', $cancelledStatuses)
+                ->where('sales_order_items.is_packed', true)
+                ->whereIn('sales_order_items.packed_by', $warehouseUserIds);
+
+            $applyPackedPeriod = static function ($query, string $startDt, string $endDt): void {
+                $query->where(function ($q) use ($startDt, $endDt) {
+                    $q->whereBetween('sales_order_items.packed_at', [$startDt, $endDt])
+                      ->orWhere(function ($q2) use ($startDt, $endDt) {
+                          $q2->whereNull('sales_order_items.packed_at')
+                             ->whereBetween('sales_order_items.updated_at', [$startDt, $endDt]);
+                      });
+                });
+            };
+
+            $whThisYearQuery = $whBase();
+            $applyPackedPeriod($whThisYearQuery, $thisYearStartStr, $thisYearEndStr);
+            $whThisYear = $whThisYearQuery
+                ->selectRaw('sales_order_items.packed_by as user_id, COALESCE(SUM(sales_order_items.quantity), 0) as total_qty, COUNT(sales_order_items.id) as line_items_count, COUNT(DISTINCT sales_order_items.sales_order_id) as orders_count')
+                ->groupBy('sales_order_items.packed_by')
+                ->get()
+                ->keyBy('user_id');
+
+            $whLastYearQuery = $whBase();
+            $applyPackedPeriod($whLastYearQuery, $lastYearStartStr, $lastYearEndStr);
+            $whLastYear = $whLastYearQuery
+                ->selectRaw('sales_order_items.packed_by as user_id, COALESCE(SUM(sales_order_items.quantity), 0) as total_qty, COUNT(sales_order_items.id) as line_items_count, COUNT(DISTINCT sales_order_items.sales_order_id) as orders_count')
+                ->groupBy('sales_order_items.packed_by')
+                ->get()
+                ->keyBy('user_id');
+
+            $warehouseItems = [];
+            foreach ($warehouseUsers as $user) {
+                $tyRow = $whThisYear->get($user->id);
+                $lyRow = $whLastYear->get($user->id);
+                $tyQty = (int) ($tyRow->total_qty ?? 0);
+                $lyQty = (int) ($lyRow->total_qty ?? 0);
+                $tyLines = (int) ($tyRow->line_items_count ?? 0);
+                $lyLines = (int) ($lyRow->line_items_count ?? 0);
+                $tyOrders = (int) ($tyRow->orders_count ?? 0);
+                $lyOrders = (int) ($lyRow->orders_count ?? 0);
+
+                $totalPackedThisYear += $tyQty;
+                $totalPackedLastYear += $lyQty;
+
+                if (!$user->is_active && $tyQty === 0 && $lyQty === 0) {
+                    continue;
+                }
+
+                $warehouseItems[] = [
+                    'user_id'             => (int) $user->id,
+                    'name'                => (string) $user->name,
+                    'role'                => \App\Models\Role::WAREHOUSE,
+                    'metric_type'         => 'packed_items',
+                    'metric_label'        => 'کاڵای پاکەتکراو',
+                    'unit_label'          => 'کاڵا',
+                    'this_year_value'     => $tyQty,
+                    'last_year_value'     => $lyQty,
+                    'secondary_this_year' => $tyLines,
+                    'secondary_last_year' => $lyLines,
+                    'orders_this_year'    => $tyOrders,
+                    'orders_last_year'    => $lyOrders,
+                ];
+            }
+
+            usort($warehouseItems, fn($a, $b) => ($b['this_year_value'] <=> $a['this_year_value'])
+                ?: ($b['last_year_value'] <=> $a['last_year_value'])
+                ?: strcmp($a['name'], $b['name']));
+            $items = array_merge($items, $warehouseItems);
+        }
+
+        // 5. Drivers: distinct delivered invoices
+        $driverIds = $drivers->pluck('id')->all();
+        $totalDeliveredThisYear = 0;
+        $totalDeliveredLastYear = 0;
+        if (!empty($driverIds)) {
+            $drvBase = fn() => DB::table('delivery_trip_orders')
+                ->join('delivery_trips', 'delivery_trip_orders.delivery_trip_id', '=', 'delivery_trips.id')
+                ->whereNull('delivery_trips.deleted_at')
+                ->whereIn('delivery_trips.driver_id', $driverIds)
+                ->whereIn('delivery_trip_orders.status', $deliveredTripStatuses);
+
+            $applyDeliveredPeriod = static function ($query, string $startDt, string $endDt): void {
+                $query->where(function ($q) use ($startDt, $endDt) {
+                    $q->whereBetween('delivery_trip_orders.delivered_at', [$startDt, $endDt])
+                      ->orWhere(function ($q2) use ($startDt, $endDt) {
+                          $q2->whereNull('delivery_trip_orders.delivered_at')
+                             ->whereBetween('delivery_trip_orders.updated_at', [$startDt, $endDt]);
+                      });
+                });
+            };
+
+            $drvThisYearQuery = $drvBase();
+            $applyDeliveredPeriod($drvThisYearQuery, $thisYearStartStr, $thisYearEndStr);
+            $drvThisYear = $drvThisYearQuery
+                ->selectRaw('delivery_trips.driver_id as user_id, COUNT(DISTINCT delivery_trip_orders.sales_order_id) as delivered_invoices, COUNT(DISTINCT delivery_trips.id) as trips_count')
+                ->groupBy('delivery_trips.driver_id')
+                ->get()
+                ->keyBy('user_id');
+
+            $drvLastYearQuery = $drvBase();
+            $applyDeliveredPeriod($drvLastYearQuery, $lastYearStartStr, $lastYearEndStr);
+            $drvLastYear = $drvLastYearQuery
+                ->selectRaw('delivery_trips.driver_id as user_id, COUNT(DISTINCT delivery_trip_orders.sales_order_id) as delivered_invoices, COUNT(DISTINCT delivery_trips.id) as trips_count')
+                ->groupBy('delivery_trips.driver_id')
+                ->get()
+                ->keyBy('user_id');
+
+            $driverItems = [];
+            foreach ($drivers as $user) {
+                $tyRow = $drvThisYear->get($user->id);
+                $lyRow = $drvLastYear->get($user->id);
+                $tyInvoices = (int) ($tyRow->delivered_invoices ?? 0);
+                $lyInvoices = (int) ($lyRow->delivered_invoices ?? 0);
+                $tyTrips = (int) ($tyRow->trips_count ?? 0);
+                $lyTrips = (int) ($lyRow->trips_count ?? 0);
+
+                $totalDeliveredThisYear += $tyInvoices;
+                $totalDeliveredLastYear += $lyInvoices;
+
+                if (!$user->is_active && $tyInvoices === 0 && $lyInvoices === 0) {
+                    continue;
+                }
+
+                $driverItems[] = [
+                    'user_id'             => (int) $user->id,
+                    'name'                => (string) $user->name,
+                    'role'                => \App\Models\Role::DRIVER,
+                    'metric_type'         => 'delivered_invoices',
+                    'metric_label'        => 'پسوڵەی گەیاندراو',
+                    'unit_label'          => 'پسوڵە',
+                    'this_year_value'     => $tyInvoices,
+                    'last_year_value'     => $lyInvoices,
+                    'secondary_this_year' => $tyTrips,
+                    'secondary_last_year' => $lyTrips,
+                    'orders_this_year'    => $tyInvoices,
+                    'orders_last_year'    => $lyInvoices,
+                ];
+            }
+
+            usort($driverItems, fn($a, $b) => ($b['this_year_value'] <=> $a['this_year_value'])
+                ?: ($b['last_year_value'] <=> $a['last_year_value'])
+                ?: strcmp($a['name'], $b['name']));
+            $items = array_merge($items, $driverItems);
+        }
+
+        return [
+            'current_year'           => (int) $thisYearStart->year,
+            'last_year'              => (int) $lastYearStart->year,
+            'period_start_this_year' => $thisYearStartDate,
+            'period_end_this_year'   => $thisYearEndDate,
+            'period_start_last_year' => $lastYearStartDate,
+            'period_end_last_year'   => $lastYearEndDate,
+            'overall'                => [
+                'total_units_this_year'              => $overallUnitsThisYear,
+                'total_units_last_year'              => $overallUnitsLastYear,
+                'total_profit_this_year'             => $overallProfitThisYear,
+                'total_profit_last_year'             => $overallProfitLastYear,
+                'total_orders_this_year'             => $overallOrdersThisYear,
+                'total_orders_last_year'             => $overallOrdersLastYear,
+                'total_packed_items_this_year'       => $totalPackedThisYear,
+                'total_packed_items_last_year'       => $totalPackedLastYear,
+                'total_delivered_invoices_this_year' => $totalDeliveredThisYear,
+                'total_delivered_invoices_last_year' => $totalDeliveredLastYear,
+            ],
+            'users' => $items,
+        ];
+    }
 }
