@@ -16,6 +16,7 @@ class VariantSelectorDialog extends StatefulWidget {
   final double Function(ProductModel variant) getAvailableStock;
   final bool enforceStockLimit;
   final String? initialQuery;
+  final void Function(ProductModel variant, double quantity)? onQuantityChanged;
 
   const VariantSelectorDialog({
     super.key,
@@ -26,6 +27,7 @@ class VariantSelectorDialog extends StatefulWidget {
     required this.getAvailableStock,
     this.enforceStockLimit = true,
     this.initialQuery,
+    this.onQuantityChanged,
   });
 
   static Future<Map<int, double>?> show(
@@ -37,6 +39,7 @@ class VariantSelectorDialog extends StatefulWidget {
     required double Function(ProductModel variant) getAvailableStock,
     bool enforceStockLimit = true,
     String? initialQuery,
+    void Function(ProductModel variant, double quantity)? onQuantityChanged,
   }) {
     return showDialog<Map<int, double>>(
       context: context,
@@ -49,6 +52,7 @@ class VariantSelectorDialog extends StatefulWidget {
         getAvailableStock: getAvailableStock,
         enforceStockLimit: enforceStockLimit,
         initialQuery: initialQuery,
+        onQuantityChanged: onQuantityChanged,
       ),
     );
   }
@@ -97,6 +101,7 @@ class _VariantSelectorDialogState extends State<VariantSelectorDialog> {
   }
 
   void _setQty(ProductModel variant, double targetQty) {
+    final previousQty = _quantities[variant.id] ?? 0.0;
     final avail = widget.getAvailableStock(variant);
     double clamped = targetQty < 0 ? 0 : targetQty;
     if (widget.enforceStockLimit && clamped > avail) {
@@ -122,6 +127,9 @@ class _VariantSelectorDialogState extends State<VariantSelectorDialog> {
         ctrl.selection = TextSelection.collapsed(offset: ctrl.text.length);
       }
     });
+    if ((clamped - previousQty).abs() > 1e-9) {
+      widget.onQuantityChanged?.call(variant, clamped);
+    }
   }
 
   @override
@@ -478,14 +486,16 @@ class _VariantSelectorDialogState extends State<VariantSelectorDialog> {
                   ),
                 ],
               ),
-              const SizedBox(height: AppSpacing.sm),
-              AppButton(
-                text: 'پاشەکەوتکردن لە سەبەتە',
-                icon: Icons.check_circle_outline,
-                width: double.infinity,
-                onPressed: () =>
-                    Navigator.pop(context, Map<int, double>.from(_quantities)),
-              ),
+              if (widget.onQuantityChanged == null) ...[
+                const SizedBox(height: AppSpacing.sm),
+                AppButton(
+                  text: 'پاشەکەوتکردن لە سەبەتە',
+                  icon: Icons.check_circle_outline,
+                  width: double.infinity,
+                  onPressed: () =>
+                      Navigator.pop(context, Map<int, double>.from(_quantities)),
+                ),
+              ],
             ],
           ),
         ),

@@ -553,7 +553,8 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
       for (final v in variants) v.id: _orderCart[v.id] ?? 0.0,
     };
 
-    final updated = await VariantSelectorDialog.show(
+    final activeOrderId = _selectedOrder!.id;
+    await VariantSelectorDialog.show(
       context,
       parentProduct: parentProduct,
       variants: variants,
@@ -562,25 +563,26 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
       getAvailableStock: _getProductAvailableStock,
       enforceStockLimit: true,
       initialQuery: _searchQuery,
-    );
+      onQuantityChanged: (variant, qty) {
+        if (!mounted || _selectedOrder?.id != activeOrderId) return;
+        final currentQty = _orderCart[variant.id] ?? 0.0;
+        if ((qty - currentQty).abs() <= 1e-9) return;
 
-    if (updated == null || !mounted) return;
+        setState(() {
+          if (qty > 0) {
+            _orderCart[variant.id] = qty;
+          } else {
+            _orderCart.remove(variant.id);
+            _orderCartNotes.remove(variant.id);
+          }
+        });
 
-    setState(() {
-      for (final v in variants) {
-        final qty = updated[v.id] ?? 0.0;
-        if (qty > 0) {
-          _orderCart[v.id] = qty;
-        } else {
-          _orderCart.remove(v.id);
-          _orderCartNotes.remove(v.id);
-        }
-      }
-    });
-
-    _startOrRestart10SecondDebounce(
-      actionDesc:
-          'نوێکردنەوەی جۆرەکانی ${parentProduct.name} بۆ $_selectedOrderCustomerName',
+        _startOrRestart10SecondDebounce(
+          actionDesc: qty > currentQty
+              ? 'زیادکردنی ${variant.name} بۆ $_selectedOrderCustomerName'
+              : 'کەمکردنی ${variant.name} بۆ $_selectedOrderCustomerName',
+        );
+      },
     );
   }
 
