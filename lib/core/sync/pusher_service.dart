@@ -45,11 +45,30 @@ class PusherService {
   int _initRetryAttempt = 0;
   final Map<String, Timer> _channelRetryTimers = {};
   final Map<String, int> _channelRetryAttempts = {};
+  static const int _maxChannelRetryAttempts = 6;
+  static const Duration _reconnectEmitCooldown = Duration(seconds: 10);
+  DateTime? _authRateLimitedUntil;
+  DateTime? _lastReconnectEmitAt;
   int _wsReconnectAttempt = 0;
   bool _manuallyDisconnected = false;
   bool _hasConnectedBefore = false;
   final StreamController<void> _reconnectController =
       StreamController<void>.broadcast();
+
+  void _emitReconnectedThrottled() {
+    if (_reconnectController.isClosed) return;
+    final now = DateTime.now();
+    if (_lastReconnectEmitAt != null &&
+        now.difference(_lastReconnectEmitAt!) < _reconnectEmitCooldown) {
+      return;
+    }
+    _lastReconnectEmitAt = now;
+    _reconnectController.add(null);
+  }
+
+  bool get _isAuthRateLimited =>
+      _authRateLimitedUntil != null &&
+      DateTime.now().isBefore(_authRateLimitedUntil!);
 
   PusherService([Ref? _]);
 
@@ -180,6 +199,18 @@ class PusherService {
     String channelName,
     String socketId,
   ) async {
+    if (_isAuthRateLimited) {
+      final remainingMs = _authRateLimitedUntil!
+          .difference(DateTime.now())
+          .inMilliseconds
+          .clamp(1000, 60000);
+      return {
+        'error': ApiClient.rateLimitMessage,
+        'status_code': 429,
+        'retry_after_ms': remainingMs,
+      };
+    }
+
     for (int attempt = 0; attempt < 2; attempt++) {
       try {
         final prefs = await SharedPreferences.getInstance();
@@ -217,6 +248,23 @@ class PusherService {
         return {'error': 'Invalid auth response'};
       } on DioException catch (e) {
         final code = e.response?.statusCode;
+        if (code == 429) {
+          final retryAfterSec = ApiClient.parseRetryAfterSeconds(
+            e.response?.headers,
+            fallback: 15,
+          ).clamp(5, 60);
+          _authRateLimitedUntil = DateTime.now().add(
+            Duration(seconds: retryAfterSec),
+          );
+          debugPrint(
+            "Pusher Authorizer rate limited (429); pausing channel auth for ${retryAfterSec}s.",
+          );
+          return {
+            'error': ApiClient.rateLimitMessage,
+            'status_code': 429,
+            'retry_after_ms': retryAfterSec * 1000,
+          };
+        }
         final isTransient =
             code == 500 || code == 502 || code == 503 || code == 504;
         if (attempt == 0 && isTransient) {
@@ -309,7 +357,10 @@ class PusherService {
             debugPrint(
               "Pusher WS authorization failed for $channelName: $authResult",
             );
-            _scheduleChannelRetry(channelName);
+            final retryAfterMs = authResult?['status_code'] == 429
+                ? (authResult?['retry_after_ms'] as int?)
+                : null;
+            _scheduleChannelRetry(channelName, minDelayMs: retryAfterMs);
             return;
           }
           subData['auth'] = auth;
@@ -374,7 +425,18 @@ class PusherService {
 
     for (final channelName in activeChannels) {
       if (!_isInitialized || !_isConnected) return;
+      if (_isAuthRateLimited) {
+        final remainingMs = _authRateLimitedUntil!
+            .difference(DateTime.now())
+            .inMilliseconds
+            .clamp(1000, 60000);
+        _scheduleChannelRetry(channelName, minDelayMs: remainingMs);
+        continue;
+      }
       await _ensureChannelSubscribedNatively(channelName);
+      if (activeChannels.length > 1) {
+        await Future.delayed(const Duration(milliseconds: 80));
+      }
     }
   }
 
@@ -454,10 +516,9 @@ class PusherService {
               _inFlightSubscriptions.clear();
             }
             if (!wasConnected && _isConnected) {
+              _channelRetryAttempts.clear();
               if (_hasConnectedBefore) {
-                if (!_reconnectController.isClosed) {
-                  _reconnectController.add(null);
-                }
+                _emitReconnectedThrottled();
               } else {
                 _hasConnectedBefore = true;
               }
@@ -522,25 +583,40 @@ class PusherService {
     });
   }
 
-  void _scheduleChannelRetry(String channelName) {
+  void _scheduleChannelRetry(String channelName, {int? minDelayMs}) {
     if (_manuallyDisconnected ||
         !_listeners.containsKey(channelName) ||
         (_listeners[channelName]?.isEmpty ?? true)) {
       return;
     }
+    final previousAttempt = _channelRetryAttempts[channelName] ?? 0;
+    if (previousAttempt >= _maxChannelRetryAttempts && minDelayMs == null) {
+      debugPrint(
+        "Pusher: Max channel retry attempts reached for $channelName; pausing until reconnect.",
+      );
+      return;
+    }
     _channelRetryTimers.remove(channelName)?.cancel();
-    final attempt = (_channelRetryAttempts[channelName] ?? 0) + 1;
+    final attempt = previousAttempt + 1;
     _channelRetryAttempts[channelName] = attempt;
-    final delaySec = (2 * attempt).clamp(2, 15);
-    _channelRetryTimers[channelName] = Timer(Duration(seconds: delaySec), () {
-      _channelRetryTimers.remove(channelName);
-      if (!_manuallyDisconnected &&
-          _isConnected &&
-          (_listeners[channelName]?.isNotEmpty ?? false) &&
-          !_nativelySubscribedChannels.contains(channelName)) {
-        unawaited(_ensureChannelSubscribedNatively(channelName));
-      }
-    });
+    final backoffMs = (3000 * (1 << (attempt - 1).clamp(0, 4))).clamp(3000, 60000);
+    final jitterMs = (channelName.hashCode.abs() + attempt * 251) % 1500;
+    final effectiveDelayMs = ((minDelayMs ?? 0) > backoffMs
+            ? minDelayMs!
+            : backoffMs) +
+        jitterMs;
+    _channelRetryTimers[channelName] = Timer(
+      Duration(milliseconds: effectiveDelayMs),
+      () {
+        _channelRetryTimers.remove(channelName);
+        if (!_manuallyDisconnected &&
+            _isConnected &&
+            (_listeners[channelName]?.isNotEmpty ?? false) &&
+            !_nativelySubscribedChannels.contains(channelName)) {
+          unawaited(_ensureChannelSubscribedNatively(channelName));
+        }
+      },
+    );
   }
 
   Future<void> _connectPureDartWs() async {
@@ -621,10 +697,9 @@ class PusherService {
 
         _startWsPingTimer(activityTimeout);
         if (_isConnected) {
+          _channelRetryAttempts.clear();
           if (_hasConnectedBefore) {
-            if (!_reconnectController.isClosed) {
-              _reconnectController.add(null);
-            }
+            _emitReconnectedThrottled();
           } else {
             _hasConnectedBefore = true;
           }
@@ -770,6 +845,8 @@ class PusherService {
     }
     _channelRetryTimers.clear();
     _channelRetryAttempts.clear();
+    _authRateLimitedUntil = null;
+    _lastReconnectEmitAt = null;
     try {
       await _teardownWsTransport();
       if (_isInitialized && !_usePureDartWs) {

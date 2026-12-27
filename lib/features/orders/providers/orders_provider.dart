@@ -337,7 +337,7 @@ class OrdersListNotifier extends AsyncNotifier<List<OrderModel>> {
       return onlineOrders;
     }
     throw Exception(
-      'سێرڤەر کۆدی نادروستی گەڕاندەوە (Server returned invalid code): ${response.statusCode}',
+      api.formatInvalidStatusError(response.statusCode, response.data),
     );
   }
 

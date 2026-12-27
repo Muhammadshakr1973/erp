@@ -476,7 +476,7 @@ class ProductsListNotifier
     );
     if (response.statusCode != 200) {
       throw Exception(
-        'سێرڤەر کۆدی نادروستی گەڕاندەوە (Server returned invalid code): ${response.statusCode}',
+        _api.formatInvalidStatusError(response.statusCode, response.data),
       );
     }
 

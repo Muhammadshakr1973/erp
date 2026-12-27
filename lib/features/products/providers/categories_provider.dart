@@ -140,9 +140,15 @@ class CategoriesNotifier extends AsyncNotifier<List<CategoryModel>> {
         ),
       );
       if (_disposed) return;
-      if (response.statusCode == 200 &&
-          response.data is Map &&
-          response.data['data'] is List) {
+      if (response.statusCode != 200) {
+        if (rethrowOnError) {
+          throw Exception(
+            api.formatInvalidStatusError(response.statusCode, response.data),
+          );
+        }
+        return;
+      }
+      if (response.data is Map && response.data['data'] is List) {
         final List data = response.data['data'] as List;
         final fresh = data.map((json) => CategoryModel.fromJson(json)).toList();
         final current = state.valueOrNull;

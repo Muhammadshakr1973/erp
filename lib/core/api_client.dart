@@ -55,11 +55,38 @@ class ApiClient {
           }
           return handler.next(options);
         },
-        onResponse: (response, handler) {
+        onResponse: (response, handler) async {
           final remoteDomain = response.headers.value('x-server-domain');
           if (remoteDomain != null) {
             unawaited(ApiConstants.syncFromBackendDomain(remoteDomain));
           }
+
+          final isGet = response.requestOptions.method.toUpperCase() == 'GET';
+          if (isGet && response.statusCode == 429) {
+            final extra = Map<String, dynamic>.from(
+              response.requestOptions.extra,
+            );
+            final retryCount = (extra['retry_429_count'] as int?) ?? 0;
+            final retryAfterSec = parseRetryAfterSeconds(
+              response.headers,
+              fallback: 2,
+            );
+            if (retryCount < 1 && retryAfterSec <= 5) {
+              extra['retry_429_count'] = retryCount + 1;
+              response.requestOptions.extra = extra;
+              final jitterMs = response.requestOptions.path.hashCode.abs() % 400;
+              await Future.delayed(
+                Duration(milliseconds: (retryAfterSec * 1000) + jitterMs),
+              );
+              try {
+                final retried = await _dio.fetch(response.requestOptions);
+                return handler.resolve(retried);
+              } catch (_) {
+                return handler.next(response);
+              }
+            }
+          }
+
           return handler.next(response);
         },
         onError: (DioException e, handler) async {
@@ -136,8 +163,41 @@ class ApiClient {
         text.contains('database_unavailable');
   }
 
+  static const String rateLimitMessage =
+      'داواکارییەکان زۆرن، تکایە چەند چرکەیەک چاوەڕێ بکە و دووبارە هەوڵبدەرەوە.';
+
+  static int parseRetryAfterSeconds(Headers? headers, {int fallback = 2}) {
+    final raw = headers?.value('retry-after')?.trim();
+    final parsed = raw != null ? int.tryParse(raw) : null;
+    if (parsed == null || parsed <= 0) return fallback;
+    return parsed.clamp(1, 60);
+  }
+
+  static bool isRateLimitError(Object error) {
+    final text = error.toString().toLowerCase();
+    return text.contains('429') ||
+        text.contains('too many attempts') ||
+        text.contains('too many requests') ||
+        text.contains('داواکارییەکان زۆرن');
+  }
+
+  String formatInvalidStatusError(int? statusCode, dynamic data) {
+    if (statusCode == 429) {
+      return extractErrorMessage(data, defaultMsg: rateLimitMessage);
+    }
+    return extractErrorMessage(
+      data,
+      defaultMsg:
+          'سێرڤەر کۆدی نادروستی گەڕاندەوە (Server returned invalid code): $statusCode',
+    );
+  }
+
   String _sanitizeMessage(String msg) {
     final lower = msg.toLowerCase();
+    if (lower.contains('too many attempts') ||
+        lower.contains('too many requests')) {
+      return rateLimitMessage;
+    }
     if (lower.contains('sqlstate[') ||
         lower.contains('connection: mysql') ||
         lower.contains('personal_access_tokens') ||

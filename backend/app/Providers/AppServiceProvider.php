@@ -2,6 +2,9 @@
 
 namespace App\Providers;
 
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -19,6 +22,29 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        $rateLimitResponse = static function (Request $request, array $headers) {
+            return response()->json([
+                'message' => 'داواکارییەکان زۆرن، تکایە چەند چرکەیەک چاوەڕێ بکە و دووبارە هەوڵبدەرەوە.',
+                'error' => 'TOO_MANY_REQUESTS',
+            ], 429, $headers);
+        };
+
+        RateLimiter::for('api', static function (Request $request) use ($rateLimitResponse) {
+            $key = $request->user()?->id
+                ? 'user:' . $request->user()->id
+                : 'ip:' . $request->ip();
+
+            return Limit::perMinute(600)->by($key)->response($rateLimitResponse);
+        });
+
+        RateLimiter::for('broadcasting', static function (Request $request) use ($rateLimitResponse) {
+            $key = $request->user()?->id
+                ? 'bcast:user:' . $request->user()->id
+                : 'bcast:ip:' . $request->ip();
+
+            return Limit::perMinute(300)->by($key)->response($rateLimitResponse);
+        });
+
         try {
             $cache = \Illuminate\Support\Facades\Cache::store('file');
             if ($cache->get('walkin_customer_zero_ready') === true) {

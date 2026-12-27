@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/api_client.dart';
 import '../../../core/components/app_snackbar.dart';
 import '../../../core/components/global_numeric_keyboard.dart';
 import '../../../core/components/numeric_keyboard_manager.dart';
@@ -63,6 +64,9 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
   int _secondsRemaining = 0;
   bool _isSavingBatch = false;
   bool _isManualRefreshing = false;
+  DateTime? _lastManualRefreshAt;
+  DateTime? _manualRefreshCooldownUntil;
+  static const Duration _manualRefreshMinInterval = Duration(seconds: 3);
   bool _pendingRemoteOrderSync = false;
   bool _pendingSaveAfterCurrent = false;
   String? _pendingSaveActionDesc;
@@ -2697,6 +2701,33 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
   Future<void> _refreshChangedDataOnly() async {
     if (_isManualRefreshing) return;
 
+    final now = DateTime.now();
+    if (_manualRefreshCooldownUntil != null &&
+        now.isBefore(_manualRefreshCooldownUntil!)) {
+      final waitSec = _manualRefreshCooldownUntil!
+          .difference(now)
+          .inSeconds
+          .clamp(1, 60);
+      AppSnackbar.show(
+        context,
+        message:
+            'تکایە $waitSec چرکە چاوەڕێ بکە پێش دووبارە نوێکردنەوەی داتاکان.',
+        type: SnackbarType.info,
+      );
+      return;
+    }
+
+    if (_lastManualRefreshAt != null &&
+        now.difference(_lastManualRefreshAt!) < _manualRefreshMinInterval) {
+      AppSnackbar.show(
+        context,
+        message: 'داتاکان تازە نوێکراونەتەوە',
+        type: SnackbarType.info,
+      );
+      return;
+    }
+
+    _lastManualRefreshAt = now;
     setState(() {
       _isManualRefreshing = true;
     });
@@ -2718,7 +2749,8 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
     try {
       bool specialPricesChanged = false;
 
-      final futures = <Future<void>>[
+      // Wave 1: core catalog & orders data
+      await Future.wait([
         ref
             .read(productsListProvider.notifier)
             .refreshProductsSilently(rethrowOnError: true),
@@ -2728,11 +2760,16 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
         ref
             .read(ordersListProvider.notifier)
             .refreshSilently(rethrowOnError: true),
+      ]);
+      if (!mounted) return;
+
+      // Wave 2: supporting data staggered slightly to prevent request bursts / HTTP 429
+      final secondaryFutures = <Future<void>>[
         ref.read(warehouseListProvider.notifier).refreshSilently(),
       ];
 
       if (role == 'admin' || role == 'owner' || role == 'salesman') {
-        futures.add(
+        secondaryFutures.add(
           ref
               .read(
                 filteredCustomerListProvider(
@@ -2745,14 +2782,14 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
 
       if (activeOrder != null && activeOrder.id > 0) {
         if (activeOrder.status.toUpperCase() == OrderModel.statusDraft) {
-          futures.add(
+          secondaryFutures.add(
             ref
                 .read(ordersListProvider.notifier)
                 .refreshSingleOrder(activeOrder.id),
           );
         }
         if (activeOrder.customerId > 0) {
-          futures.add(
+          secondaryFutures.add(
             ref
                 .read(customerActionsProvider)
                 .fetchSpecialPrices(activeOrder.customerId)
@@ -2770,7 +2807,7 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
         }
       }
 
-      await Future.wait(futures);
+      await Future.wait(secondaryFutures);
       if (!mounted) return;
 
       final nextProducts = ref.read(productsListProvider).valueOrNull;
@@ -2801,11 +2838,18 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
         type: hasChanges ? SnackbarType.success : SnackbarType.info,
       );
     } catch (e) {
+      final isRateLimited = ApiClient.isRateLimitError(e);
+      if (isRateLimited) {
+        _manualRefreshCooldownUntil = DateTime.now().add(
+          const Duration(seconds: 10),
+        );
+      }
       if (mounted) {
         AppSnackbar.show(
           context,
-          message:
-              'نەتوانرا گۆڕانکارییەکان بپشکنرێن: ${e.toString().replaceAll('Exception:', '').trim()}',
+          message: isRateLimited
+              ? ApiClient.rateLimitMessage
+              : 'نەتوانرا گۆڕانکارییەکان بپشکنرێن: ${e.toString().replaceAll('Exception:', '').trim()}',
           type: SnackbarType.warning,
         );
       }
