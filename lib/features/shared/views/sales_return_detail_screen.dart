@@ -276,7 +276,24 @@ class SalesReturnDetailScreen extends ConsumerWidget {
                                   item['product']?['name']?.toString() ??
                                   item['product_name']?.toString() ??
                                   'کاڵا';
-                              final quantity = item['quantity'] ?? 0;
+                              final quantity = item['quantity'] is num
+                                  ? item['quantity'] as num
+                                  : (num.tryParse(
+                                          item['quantity']?.toString() ??
+                                              '0') ??
+                                      0);
+                              final productUnit =
+                                  item['product']?['unit']?.toString() ??
+                                  item['product_unit']?.toString();
+                              final unitsPerCarton =
+                                  item['product']?['units_per_carton'] is num
+                                  ? item['product']['units_per_carton'] as num
+                                  : (num.tryParse(
+                                          (item['product']?['units_per_carton'] ??
+                                                  item['units_per_carton'])
+                                              ?.toString() ??
+                                              '1') ??
+                                      1);
                               final unitPrice = item['unit_price'] is num
                                   ? item['unit_price'] as num
                                   : (num.tryParse(
@@ -318,7 +335,7 @@ class SalesReturnDetailScreen extends ConsumerWidget {
                                         MainAxisAlignment.spaceBetween,
                                     children: [
                                       Text(
-                                        '$quantity دانە × ${Formatters.currency(unitPrice)}',
+                                        '${Formatters.quantityWithUnit(quantity, unit: productUnit, unitsPerCarton: unitsPerCarton)} × ${Formatters.currency(unitPrice)}',
                                         style: AppTextStyles.caption.copyWith(
                                           color: AppColors.textSecondaryLight,
                                         ),

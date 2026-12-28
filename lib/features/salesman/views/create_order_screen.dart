@@ -256,6 +256,7 @@ class _CreateOrderScreenState extends ConsumerState<CreateOrderScreen> {
           'subtotal': ret.subtotal,
           'reason': ret.reason,
           'product_unit': ret.productUnit,
+          'units_per_carton': ret.unitsPerCarton,
         });
       }
 
@@ -557,6 +558,7 @@ class _CreateOrderScreenState extends ConsumerState<CreateOrderScreen> {
             'subtotal': ret.subtotal,
             'reason': ret.reason,
             'product_unit': ret.productUnit,
+            'units_per_carton': ret.unitsPerCarton,
           });
         }
       }
@@ -1056,7 +1058,7 @@ class _CreateOrderScreenState extends ConsumerState<CreateOrderScreen> {
       AppSnackbar.show(
         context,
         message:
-            'تەنها ${Formatters.cleanNumberString(maxStock)} دانە لە ستۆک بەردەستە و ناتوانی زیاتر زیاد بکەیت',
+            'تەنها ${Formatters.quantityWithUnit(maxStock, unit: product.unit, unitsPerCarton: product.unitsPerCarton)} لە ستۆک بەردەستە و ناتوانی زیاتر زیاد بکەیت',
         type: SnackbarType.warning,
       );
       return false;
@@ -1188,13 +1190,13 @@ class _CreateOrderScreenState extends ConsumerState<CreateOrderScreen> {
                 decimal: true,
               ),
               autofocus: true,
-              labelText: 'بڕ (دانە)',
+              labelText: 'بڕ (${Formatters.productUnit(product?.unit)})',
             ),
             const SizedBox(height: 8),
             Text(
               maxStock <= 0
                   ? 'ئەم کاڵایە لە ستۆک تەواو بووە'
-                  : 'ستۆکی بەردەست: ${Formatters.cleanNumberString(maxStock)} دانە',
+                  : 'ستۆکی بەردەست: ${Formatters.quantityWithUnit(maxStock, unit: product?.unit, unitsPerCarton: product?.unitsPerCarton)}',
               style: AppTextStyles.caption.copyWith(
                 color: maxStock > 0 ? AppColors.textSecondary : AppColors.danger,
                 fontWeight: FontWeight.bold,
@@ -1223,7 +1225,7 @@ class _CreateOrderScreenState extends ConsumerState<CreateOrderScreen> {
                   AppSnackbar.show(
                     context,
                     message:
-                        'تەنها ${Formatters.cleanNumberString(maxStock)} دانە لە ستۆک بەردەستە و ناتوانی زیاتر دیاری بکەیت',
+                        'تەنها ${Formatters.quantityWithUnit(maxStock, unit: product?.unit, unitsPerCarton: product?.unitsPerCarton)} لە ستۆک بەردەستە و ناتوانی زیاتر دیاری بکەیت',
                     type: SnackbarType.warning,
                   );
                   return;
@@ -1523,7 +1525,7 @@ class _CreateOrderScreenState extends ConsumerState<CreateOrderScreen> {
                               child: AppTextField(
                                 controller: qtyController,
                                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                labelText: 'بڕ (دانە)',
+                                labelText: 'بڕ (${Formatters.productUnit(selectedProduct?.unit)})',
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -1619,6 +1621,7 @@ class _CreateOrderScreenState extends ConsumerState<CreateOrderScreen> {
                                 'subtotal': qty * price,
                                 'reason': reason,
                                 'product_unit': selectedProduct!.unit,
+                                'units_per_carton': selectedProduct!.unitsPerCarton,
                               };
                             } else {
                               _returnedItems.add({
@@ -1629,6 +1632,7 @@ class _CreateOrderScreenState extends ConsumerState<CreateOrderScreen> {
                                 'subtotal': qty * price,
                                 'reason': reason,
                                 'product_unit': selectedProduct!.unit,
+                                'units_per_carton': selectedProduct!.unitsPerCarton,
                               });
                             }
                           });
@@ -3278,7 +3282,7 @@ class _CreateOrderScreenState extends ConsumerState<CreateOrderScreen> {
                               } else if (currentQty > maxStock) {
                                 _cart[pid] = maxStock;
                                 adjusted.add(
-                                    '${p.name} (بڕەکەی کەمکرایەوە بۆ ${Formatters.cleanNumberString(maxStock)} دانە)');
+                                    '${p.name} (بڕەکەی کەمکرایەوە بۆ ${Formatters.quantityWithUnit(maxStock, unit: p.unit, unitsPerCarton: p.unitsPerCarton)})');
                               }
                             }
                           });
@@ -4070,7 +4074,7 @@ class _CreateOrderScreenState extends ConsumerState<CreateOrderScreen> {
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          '(${product.unit ?? "دانە"})',
+                          '(${Formatters.productUnit(product.unit)})',
                           style: AppTextStyles.caption.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                             fontSize: 10,
@@ -4138,7 +4142,7 @@ class _CreateOrderScreenState extends ConsumerState<CreateOrderScreen> {
                     ),
                   ),
                   child: Text(
-                    '${Formatters.cleanNumberString(qtyInCart)} دانە',
+                    '${Formatters.cleanNumberString(qtyInCart)} ${Formatters.productUnit(product.unit)}',
                     style: AppTextStyles.caption.copyWith(
                       color: theme.colorScheme.primary,
                       fontWeight: FontWeight.bold,
@@ -4784,13 +4788,34 @@ class _CreateOrderScreenState extends ConsumerState<CreateOrderScreen> {
                   ..._returnedItems.asMap().entries.map((entry) {
                     final index = entry.key;
                     final ret = entry.value;
+                    final retProduct = allProducts
+                        .where((p) => p.id == ret['product_id'])
+                        .firstOrNull;
+                    final retQty = ret['quantity'] is num
+                        ? ret['quantity'] as num
+                        : (num.tryParse(ret['quantity']?.toString() ?? '0') ??
+                              0);
+                    final retUnit =
+                        ret['product_unit']?.toString() ?? retProduct?.unit;
+                    final retUpc = ret['units_per_carton'] is num
+                        ? ret['units_per_carton'] as num
+                        : (num.tryParse(
+                                ret['units_per_carton']?.toString() ?? '',
+                              ) ??
+                              retProduct?.unitsPerCarton ??
+                              1);
+                    final retQtyLabel = Formatters.quantityWithUnit(
+                      retQty,
+                      unit: retUnit,
+                      unitsPerCarton: retUpc,
+                    );
                     return Padding(
                       padding: const EdgeInsets.symmetric(vertical: 2),
                       child: Row(
                         children: [
                           Expanded(
                             child: Text(
-                              '↩ ${ret['product_name']} (${ret['quantity']} ${ret['product_unit'] ?? 'دانە'}) • ${Formatters.currency(ret['subtotal'] ?? (ret['unit_price'] * ret['quantity']))}${ret['reason'] != null && ret['reason'].toString().isNotEmpty ? ' (${ret['reason']})' : ''}',
+                              '↩ ${ret['product_name']} ($retQtyLabel) • ${Formatters.currency(ret['subtotal'] ?? (ret['unit_price'] * ret['quantity']))}${ret['reason'] != null && ret['reason'].toString().isNotEmpty ? ' (${ret['reason']})' : ''}',
                               style: AppTextStyles.caption.copyWith(
                                 fontSize: 11,
                               ),
@@ -4956,7 +4981,9 @@ class _CreateOrderScreenState extends ConsumerState<CreateOrderScreen> {
                                                 ),
                                                 const SizedBox(height: 2),
                                                 Text(
-                                                  '(${product?.unit ?? "پاکەت"} = ${product?.unitsPerCarton ?? 12} دانە = ${Formatters.currency(unitPrice)})',
+                                                  Formatters.productUnit(product?.unit) != 'دانە'
+                                                      ? '${Formatters.quantityWithUnit(qty, unit: product?.unit, unitsPerCarton: product?.unitsPerCarton)} • ${Formatters.currency(unitPrice)}'
+                                                      : Formatters.currency(unitPrice),
                                                   style: AppTextStyles.caption
                                                       .copyWith(
                                                         color: isSpecialPrice
@@ -5054,8 +5081,9 @@ class _CreateOrderScreenState extends ConsumerState<CreateOrderScreen> {
                                                             width: 4,
                                                           ),
                                                           Text(
-                                                            product?.unit ??
-                                                                'دانە',
+                                                            Formatters.productUnit(
+                                                              product?.unit,
+                                                            ),
                                                             style: AppTextStyles
                                                                 .caption
                                                                 .copyWith(

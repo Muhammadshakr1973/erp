@@ -228,7 +228,9 @@ class ProductDetailsDialog extends ConsumerWidget {
                     _buildDetailRow(
                       context,
                       'یەکە و کارتۆن:',
-                      '${product.unit ?? "دانە"} (کارتۆنێک = ${product.unitsPerCarton} دانە)',
+                      Formatters.productUnit(product.unit) != 'دانە'
+                          ? '${Formatters.productUnit(product.unit)} (${Formatters.cleanNumberString(product.unitsPerCarton > 0 ? product.unitsPerCarton : 1)} دانە)'
+                          : 'دانە',
                     ),
                   ],
                 ),
@@ -324,14 +326,22 @@ class ProductDetailsDialog extends ConsumerWidget {
                     _buildDetailRowWithBadge(
                       context,
                       'بڕی ستۆک:',
-                      '$totalStock دانە',
+                      Formatters.quantityWithUnit(
+                        totalStock,
+                        unit: product.unit,
+                        unitsPerCarton: product.unitsPerCarton,
+                      ),
                       isLowStock ? AppColors.danger : AppColors.success,
                     ),
                     const Divider(height: 16),
                     _buildDetailRow(
                       context,
                       'کەمترین بڕ (ئاستی ئاگاداری):',
-                      '$minStockLevel دانە',
+                      Formatters.quantityWithUnit(
+                        minStockLevel,
+                        unit: product.unit,
+                        unitsPerCarton: product.unitsPerCarton,
+                      ),
                     ),
                     if (isLowStock) ...[
                       const SizedBox(height: 12),
@@ -349,7 +359,7 @@ class ProductDetailsDialog extends ConsumerWidget {
                             Expanded(
                               child: Text(
                                 minStockLevel > 0
-                                    ? 'ئاگاداری: ئەم کاڵایە گەیشتووەتە کەمترین بڕی ستۆک ($minStockLevel دانە) یان کەمترە!'
+                                    ? 'ئاگاداری: ئەم کاڵایە گەیشتووەتە کەمترین بڕی ستۆک (${Formatters.quantityWithUnit(minStockLevel, unit: product.unit, unitsPerCarton: product.unitsPerCarton)}) یان کەمترە!'
                                     : 'ئاگاداری: ئەم کاڵایە ستۆکی نەماوە!',
                                 style: const TextStyle(
                                   color: AppColors.danger,

@@ -79,6 +79,35 @@ class Formatters {
     return s;
   }
 
+  /// Resolves a product unit safely, falling back to 'دانە' when null or empty.
+  static String productUnit(String? unit) {
+    final raw = unit?.trim() ?? '';
+    return raw.isNotEmpty ? raw : 'دانە';
+  }
+
+  /// Formats a quantity with its unit, appending actual total pieces when
+  /// the unit is not 'دانە' and quantity != 0:
+  /// e.g. 1, 'پاکەت', 12 -> "1 پاکەت (12 دانە)"
+  ///      0.5, 'پاکەت', 12 -> "0.5 پاکەت (6 دانە)"
+  ///      3, 'دانە', 12 -> "3 دانە"
+  static String quantityWithUnit(
+    num quantity, {
+    String? unit,
+    num? unitsPerCarton,
+  }) {
+    final resolvedUnit = productUnit(unit);
+    final qtyText = cleanNumberString(quantity);
+    if (resolvedUnit != 'دانە' && quantity != 0) {
+      final rawUpc = unitsPerCarton ?? 1;
+      final upc = rawUpc > 0 ? rawUpc : 1;
+      final totalPiecesText = cleanNumberString(
+        (quantity * upc).toStringAsFixed(4),
+      );
+      return '$qtyText $resolvedUnit ($totalPiecesText دانە)';
+    }
+    return '$qtyText $resolvedUnit';
+  }
+
   static String date(DateTime date) {
     return DateFormat('yyyy/MM/dd').format(date);
   }

@@ -378,7 +378,7 @@ class _TripOrdersScreenState extends ConsumerState<TripOrdersScreen> {
                                       const SizedBox(width: 6),
                                       Expanded(
                                         child: Text(
-                                          'ئاگاداری: کاڵای گەڕاوە لەم پسوڵەیەدا هەیە (${order.returnedItems.length} جۆر - ${Formatters.cleanNumberString(order.totalReturnQuantity)} دانە)',
+                                          'ئاگاداری: کاڵای گەڕاوە لەم پسوڵەیەدا هەیە (${order.returnedItems.length} جۆر - کۆی بڕ: ${Formatters.cleanNumberString(order.totalReturnQuantity)})',
                                           style: AppTextStyles.caption.copyWith(
                                             color: isDark ? Colors.amber.shade300 : Colors.amber.shade900,
                                             fontWeight: FontWeight.bold,
@@ -403,7 +403,7 @@ class _TripOrdersScreenState extends ConsumerState<TripOrdersScreen> {
                                       children: [
                                         Expanded(
                                           child: Text(
-                                            '↩ ${rItem.productName} (${Formatters.cleanNumberString(rItem.quantity)} ${rItem.productUnit ?? "دانە"})${rItem.reason != null && rItem.reason!.isNotEmpty ? " - ${rItem.reason}" : ""}',
+                                            '↩ ${rItem.productName} (${Formatters.quantityWithUnit(rItem.quantity, unit: rItem.productUnit, unitsPerCarton: rItem.unitsPerCarton)})${rItem.reason != null && rItem.reason!.isNotEmpty ? " - ${rItem.reason}" : ""}',
                                             style: AppTextStyles.caption.copyWith(
                                               fontWeight: FontWeight.w600,
                                               fontSize: 12,
@@ -680,7 +680,7 @@ class _TripOrdersScreenState extends ConsumerState<TripOrdersScreen> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'ئاگاداربە: ئەم کڕیارە (${Formatters.cleanNumberString(tripOrder.order!.totalReturnQuantity)}) دانە کاڵای گەڕاوەی هەیە. دڵنیابە لە وەرگرتنەوەیان.',
+                              'ئاگاداربە: ئەم کڕیارە کاڵای گەڕاوەی هەیە (${tripOrder.order!.returnedItems.length} جۆر - کۆی بڕ: ${Formatters.cleanNumberString(tripOrder.order!.totalReturnQuantity)}). دڵنیابە لە وەرگرتنەوەیان.',
                               style: AppTextStyles.caption.copyWith(
                                 fontWeight: FontWeight.bold,
                                 color: Colors.amber.shade900,

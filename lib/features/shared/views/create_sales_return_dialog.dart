@@ -295,7 +295,7 @@ class _CreateSalesReturnDialogState
                                       MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text(
-                                      'بڕی کڕدراو: ${maxQty % 1 == 0 ? maxQty.toInt() : maxQty} دانە',
+                                      'بڕی کڕدراو: ${Formatters.quantityWithUnit(maxQty, unit: item.productUnit, unitsPerCarton: item.unitsPerCarton)}',
                                       style: AppTextStyles.caption,
                                     ),
                                     Text(
@@ -435,7 +435,7 @@ class _CreateSalesReturnDialogState
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'کۆی کاڵای گەڕاوە: $totalQty دانە',
+                          'کۆی بڕی گەڕاوە: ${Formatters.cleanNumberString(totalQty)}',
                           style: AppTextStyles.caption,
                         ),
                         const SizedBox(height: 2),

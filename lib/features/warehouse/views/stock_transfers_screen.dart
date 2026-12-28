@@ -287,7 +287,12 @@ class _StockTransfersScreenState extends ConsumerState<StockTransfersScreen> {
                                           Expanded(
                                             flex: 1,
                                             child: Text(
-                                              '${Formatters.cleanNumberString(item.quantity)} ${item.productUnit ?? "دانە"}',
+                                              Formatters.quantityWithUnit(
+                                                item.quantity,
+                                                unit: item.productUnit,
+                                                unitsPerCarton:
+                                                    item.unitsPerCarton,
+                                              ),
                                               textAlign: TextAlign.end,
                                               style: AppTextStyles.bodyBold
                                                   .copyWith(
@@ -679,7 +684,7 @@ class _StockTransfersScreenState extends ConsumerState<StockTransfersScreen> {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    'کۆی کاڵاکان: ${Formatters.cleanNumberString(transfer.totalItemsCount)} دانە (${transfer.items.length} جۆر) • ${transfer.createdAt != null ? Formatters.dateTime(transfer.createdAt!) : ""}',
+                                    'کۆی بڕ: ${Formatters.cleanNumberString(transfer.totalItemsCount)} (${transfer.items.length} جۆر) • ${transfer.createdAt != null ? Formatters.dateTime(transfer.createdAt!) : ""}',
                                     style: AppTextStyles.caption,
                                   ),
                                 ],

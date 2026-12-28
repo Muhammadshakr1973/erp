@@ -205,7 +205,7 @@ class CustomerCartNotifier extends StateNotifier<CustomerCartState> {
     }
     final remaining = _roundQty(totalAvailable - currentQty);
     if (remaining <= 1e-6) {
-      return 'تەنها ${Formatters.cleanNumberString(totalAvailable)} دانە لە ستۆک بەردەستە';
+      return 'تەنها ${Formatters.quantityWithUnit(totalAvailable, unit: product.unit, unitsPerCarton: product.unitsPerCarton)} لە ستۆک بەردەستە';
     }
 
     final nextQty = remaining < 1.0

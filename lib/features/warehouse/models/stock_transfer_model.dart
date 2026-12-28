@@ -6,6 +6,7 @@ class StockTransferItemModel {
   final String productName;
   final String? productBarcode;
   final String? productUnit;
+  final int unitsPerCarton;
   final double quantity;
   final double quantityReceived;
   final String? notes;
@@ -16,6 +17,7 @@ class StockTransferItemModel {
     required this.productName,
     this.productBarcode,
     this.productUnit,
+    this.unitsPerCarton = 1,
     required this.quantity,
     this.quantityReceived = 0.0,
     this.notes,
@@ -23,12 +25,17 @@ class StockTransferItemModel {
 
   factory StockTransferItemModel.fromJson(Map<String, dynamic> json) {
     final product = json['product'] as Map<String, dynamic>?;
+    final rawUpc = Formatters.parseInt(
+      product != null ? product['units_per_carton'] : json['units_per_carton'],
+      1,
+    );
     return StockTransferItemModel(
       id: Formatters.parseInt(json['id']),
       productId: Formatters.parseInt(json['product_id']),
       productName: product?['name']?.toString() ?? 'کاڵا #${json['product_id']}',
       productBarcode: product?['barcode']?.toString(),
       productUnit: product?['unit']?.toString() ?? 'دانە',
+      unitsPerCarton: rawUpc > 0 ? rawUpc : 1,
       quantity: Formatters.parseDouble(json['quantity']),
       quantityReceived: Formatters.parseDouble(json['quantity_received']),
       notes: json['notes']?.toString(),

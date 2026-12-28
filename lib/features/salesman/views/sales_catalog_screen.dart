@@ -515,7 +515,7 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
       AppSnackbar.show(
         context,
         message:
-            'تەنها ${Formatters.cleanNumberString(totalAvailable)} دانە لە ستۆک بەردەستە و ناتوانی زیاتر زیاد بکەیت',
+            'تەنها ${Formatters.quantityWithUnit(totalAvailable, unit: product.unit, unitsPerCarton: product.unitsPerCarton)} لە ستۆک بەردەستە و ناتوانی زیاتر زیاد بکەیت',
         type: SnackbarType.warning,
       );
       return;
@@ -650,9 +650,9 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
         builder: (ctx) {
           return NumericKeyboardDialog(
             controller: controller,
-            labelText: 'بڕ (دانە)',
+            labelText: 'بڕ (${Formatters.productUnit(product.unit)})',
             subtitleText:
-                '${product.name} • ستۆکی بەردەست: ${Formatters.cleanNumberString(totalAvailable)} دانە',
+                '${product.name} • ستۆکی بەردەست: ${Formatters.quantityWithUnit(totalAvailable, unit: product.unit, unitsPerCarton: product.unitsPerCarton)}',
             onDone: () {
               final raw = controller.text.trim();
               if (raw.isEmpty) {
@@ -672,7 +672,7 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
                 AppSnackbar.show(
                   ctx,
                   message:
-                      'تەنها ${Formatters.cleanNumberString(totalAvailable)} دانە لە ستۆک بەردەستە و ناتوانی زیاتر بنووسیت',
+                      'تەنها ${Formatters.quantityWithUnit(totalAvailable, unit: product.unit, unitsPerCarton: product.unitsPerCarton)} لە ستۆک بەردەستە و ناتوانی زیاتر بنووسیت',
                   type: SnackbarType.warning,
                 );
                 return;
@@ -700,7 +700,7 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
         AppSnackbar.show(
           context,
           message:
-              'ناتوانی لە ستۆکی بەردەست (${Formatters.cleanNumberString(totalAvailable)} دانە) زیاتر دیاری بکەیت',
+              'ناتوانی لە ستۆکی بەردەست (${Formatters.quantityWithUnit(totalAvailable, unit: product.unit, unitsPerCarton: product.unitsPerCarton)}) زیاتر دیاری بکەیت',
           type: SnackbarType.warning,
         );
         return;

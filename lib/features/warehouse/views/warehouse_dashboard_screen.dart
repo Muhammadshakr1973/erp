@@ -571,7 +571,7 @@ class WarehouseDashboardScreen extends ConsumerWidget {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'ژمارەی کاڵا: ${order.items.length} دانە • بەروار: ${Formatters.kurdishDayAndDate(order.createdAt)}',
+                            'ژمارەی کاڵا: ${order.items.length} جۆر • بەروار: ${Formatters.kurdishDayAndDate(order.createdAt)}',
                             style: AppTextStyles.caption.copyWith(
                               color: AppColors.textSecondaryLight,
                               fontSize: 11,

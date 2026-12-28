@@ -503,7 +503,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: Text(
-                        'ئاگاداری: ئەم پسوڵەیە کاڵای گەڕاوەی لەگەڵدایە! (${order.returnedItems.length} جۆر - ${Formatters.cleanNumberString(order.totalReturnQuantity)} دانە)',
+                        'ئاگاداری: ئەم پسوڵەیە کاڵای گەڕاوەی لەگەڵدایە! (${order.returnedItems.length} جۆر - کۆی بڕ: ${Formatters.cleanNumberString(order.totalReturnQuantity)})',
                         style: AppTextStyles.bodyBold.copyWith(
                           color: Theme.of(context).brightness == Brightness.dark
                               ? Colors.amber.shade300
@@ -587,7 +587,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                         style: AppTextStyles.bodyBold,
                       ),
                       subtitle: Text(
-                        '${Formatters.cleanNumberString(item.quantity)} ${item.productUnit ?? 'دانە'}   •   ${Formatters.currency(item.unitPrice)}${item.reason != null && item.reason!.isNotEmpty ? "   •   هۆکار: ${item.reason}" : ""}',
+                        '${Formatters.quantityWithUnit(item.quantity, unit: item.productUnit, unitsPerCarton: item.unitsPerCarton)}   •   ${Formatters.currency(item.unitPrice)}${item.reason != null && item.reason!.isNotEmpty ? "   •   هۆکار: ${item.reason}" : ""}',
                         style: AppTextStyles.caption.copyWith(
                           fontSize: 11,
                           color: theme.colorScheme.onSurfaceVariant,
@@ -655,17 +655,11 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                   itemBuilder: (context, index) {
                     final theme = Theme.of(context);
                     final item = order.items[index];
-                    final rawUnit = item.productUnit?.trim() ?? '';
-                    final unit = rawUnit.isNotEmpty ? rawUnit : 'دانە';
-                    final unitsPerCarton = item.unitsPerCarton ?? 1;
-                    final qtyText = Formatters.cleanNumberString(item.quantity);
-                    final totalPiecesText = Formatters.cleanNumberString(
-                      (item.quantity * unitsPerCarton).toStringAsFixed(4),
+                    final quantityLabel = Formatters.quantityWithUnit(
+                      item.quantity,
+                      unit: item.productUnit,
+                      unitsPerCarton: item.unitsPerCarton,
                     );
-                    final quantityLabel =
-                        (unit != 'دانە' || unitsPerCarton > 1)
-                        ? '$qtyText $unit ($totalPiecesText دانە)'
-                        : '$qtyText $unit';
                     return ListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: isCashVanCheckout

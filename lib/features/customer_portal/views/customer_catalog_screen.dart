@@ -154,7 +154,7 @@ class _CustomerCatalogScreenState extends ConsumerState<CustomerCatalogScreen> {
                   ),
                   const SizedBox(height: AppSpacing.xs),
                   Text(
-                    'ستۆکی بەردەست: ${Formatters.cleanNumberString(totalAvailable)} دانە',
+                    'ستۆکی بەردەست: ${Formatters.quantityWithUnit(totalAvailable, unit: product.unit, unitsPerCarton: product.unitsPerCarton)}',
                     style: AppTextStyles.caption.copyWith(
                       color: AppColors.primary,
                       fontWeight: FontWeight.bold,
@@ -170,7 +170,7 @@ class _CustomerCatalogScreenState extends ConsumerState<CustomerCatalogScreen> {
                     autofocus: true,
                     textAlign: TextAlign.center,
                     decoration: InputDecoration(
-                      labelText: 'بڕ (دانە)',
+                      labelText: 'بڕ (${Formatters.productUnit(product.unit)})',
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
@@ -193,7 +193,7 @@ class _CustomerCatalogScreenState extends ConsumerState<CustomerCatalogScreen> {
                           AppSnackbar.show(
                             ctx,
                             message:
-                                'تەنها ${Formatters.cleanNumberString(totalAvailable)} دانە لە ستۆک بەردەستە',
+                                'تەنها ${Formatters.quantityWithUnit(totalAvailable, unit: product.unit, unitsPerCarton: product.unitsPerCarton)} لە ستۆک بەردەستە',
                             type: SnackbarType.warning,
                           );
                           return;

@@ -101,7 +101,7 @@ class _VariantSelectorDialogState extends ConsumerState<VariantSelectorDialog> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'تەنها ${Formatters.cleanNumberString(avail)} دانە لە جۆری "${variant.displayVariantLabel}" لە ستۆکدا هەیە',
+            'تەنها ${Formatters.quantityWithUnit(avail, unit: variant.unit, unitsPerCarton: variant.unitsPerCarton)} لە جۆری "${variant.displayVariantLabel}" لە ستۆکدا هەیە',
             style: const TextStyle(fontFamily: 'KJino'),
           ),
           backgroundColor: AppColors.warning,
@@ -143,9 +143,9 @@ class _VariantSelectorDialogState extends ConsumerState<VariantSelectorDialog> {
         builder: (ctx) {
           return NumericKeyboardDialog(
             controller: controller,
-            labelText: 'بڕ (دانە)',
+            labelText: 'بڕ (${Formatters.productUnit(variant.unit)})',
             subtitleText: widget.enforceStockLimit
-                ? '${variant.displayVariantLabel} • ستۆکی بەردەست: ${Formatters.cleanNumberString(avail)} دانە'
+                ? '${variant.displayVariantLabel} • ستۆکی بەردەست: ${Formatters.quantityWithUnit(avail, unit: variant.unit, unitsPerCarton: variant.unitsPerCarton)}'
                 : variant.displayVariantLabel,
             onDone: () {
               final raw = controller.text.trim();
@@ -166,7 +166,7 @@ class _VariantSelectorDialogState extends ConsumerState<VariantSelectorDialog> {
                 AppSnackbar.show(
                   ctx,
                   message:
-                      'تەنها ${Formatters.cleanNumberString(avail)} دانە لە ستۆک بەردەستە و ناتوانی زیاتر بنووسیت',
+                      'تەنها ${Formatters.quantityWithUnit(avail, unit: variant.unit, unitsPerCarton: variant.unitsPerCarton)} لە ستۆک بەردەستە و ناتوانی زیاتر بنووسیت',
                   type: SnackbarType.warning,
                 );
                 return;
@@ -550,7 +550,7 @@ class _VariantSelectorDialogState extends ConsumerState<VariantSelectorDialog> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'کۆی بڕ: ${Formatters.cleanNumberString(totalSelectedCount)} دانە',
+                    'کۆی بڕ: ${Formatters.quantityWithUnit(totalSelectedCount, unit: widget.parentProduct.unit, unitsPerCarton: widget.parentProduct.unitsPerCarton)}',
                     style: AppTextStyles.bodyBold,
                   ),
                   Text(

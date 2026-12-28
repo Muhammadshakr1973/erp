@@ -3092,7 +3092,7 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                                                   ),
                                                   const SizedBox(height: 2),
                                                   Text(
-                                                    'تێچوو: ${Formatters.currency(prod.costPrice)} • ستۆک: ${prod.totalStock} ${prod.unit ?? "دانە"}',
+                                                    'تێچوو: ${Formatters.currency(prod.costPrice)} • ستۆک: ${Formatters.quantityWithUnit(prod.totalStock, unit: prod.unit, unitsPerCarton: prod.unitsPerCarton)}',
                                                     style: AppTextStyles.caption,
                                                   ),
                                                 ],

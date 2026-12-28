@@ -308,7 +308,7 @@ class OrdersToPackScreen extends ConsumerWidget {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              'مەندوب: ${order.salesmanName} • ${Formatters.cleanNumberString(totalItems)} دانە • $packedItems/${order.items.length} پاکەتکراو',
+                              'مەندوب: ${order.salesmanName} • کۆی بڕ: ${Formatters.cleanNumberString(totalItems)} • $packedItems/${order.items.length} پاکەتکراو',
                               style: AppTextStyles.caption,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
