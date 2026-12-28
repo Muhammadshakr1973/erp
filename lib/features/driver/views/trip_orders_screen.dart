@@ -329,11 +329,11 @@ class _TripOrdersScreenState extends ConsumerState<TripOrdersScreen> {
                                                 const SizedBox(width: 6),
                                                 Expanded(
                                                   child: Text(
-                                                    '• ${item.productName} (${item.quantity.toStringAsFixed(item.quantity.truncateToDouble() == item.quantity ? 0 : 1)} ${item.productUnit})',
+                                                    '• ${item.productName} — ${Formatters.quantityWithUnit(item.quantity, unit: item.productUnit, unitsPerCarton: item.unitsPerCarton)}',
                                                     style: AppTextStyles.caption.copyWith(
                                                       fontWeight: FontWeight.w600,
                                                     ),
-                                                    maxLines: 1,
+                                                    maxLines: 2,
                                                     overflow: TextOverflow.ellipsis,
                                                   ),
                                                 ),
