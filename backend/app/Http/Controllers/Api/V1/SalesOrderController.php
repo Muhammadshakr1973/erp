@@ -425,6 +425,43 @@ class SalesOrderController extends Controller
             ->pluck('customer_id')
             ->toArray();
 
+        // Active (non-delivered, non-cancelled) orders regardless of creation date,
+        // so customers whose invoice is still open or inside a delivery trip are not shown as unvisited.
+        $activeOrders = \App\Models\SalesOrder::where('salesman_id', $user->id)
+            ->whereNotIn('status', [
+                \App\Models\SalesOrder::STATUS_DELIVERED,
+                \App\Models\SalesOrder::STATUS_CANCELLED,
+            ])
+            ->with(['tripOrders' => function ($q) {
+                $q->whereHas('trip', function ($tq) {
+                    $tq->whereNotIn('status', [
+                        \App\Models\DeliveryTrip::STATUS_COMPLETED,
+                        \App\Models\DeliveryTrip::STATUS_COMPLETED_LOWER,
+                    ]);
+                })->whereNotIn('status', [
+                    \App\Models\DeliveryTripOrder::STATUS_FAILED,
+                    \App\Models\DeliveryTripOrder::STATUS_FAILED_LOWER,
+                ]);
+            }])
+            ->orderByDesc('id')
+            ->get(['id', 'customer_id', 'order_number', 'status']);
+
+        $activeOrderByCustomer = [];
+        foreach ($activeOrders as $activeOrder) {
+            $cid = (int) $activeOrder->customer_id;
+            $status = strtoupper((string) $activeOrder->status);
+            $hasTrip = $status === \App\Models\SalesOrder::STATUS_IN_DELIVERY
+                || $activeOrder->tripOrders->isNotEmpty();
+
+            if (!isset($activeOrderByCustomer[$cid]) || ($hasTrip && !$activeOrderByCustomer[$cid]['in_trip'])) {
+                $activeOrderByCustomer[$cid] = [
+                    'id' => (int) $activeOrder->id,
+                    'status' => $status,
+                    'in_trip' => $hasTrip,
+                ];
+            }
+        }
+
         $todayRouteCustomers = [];
 
         // کڕیاری کاتی هەمیشە یەکەم بێت لە پلانی سەردانی ئەمڕۆ بۆ هەموو مەندوبەکان
@@ -437,7 +474,10 @@ class SalesOrderController extends Controller
                 'address' => $tempCustomer->address,
                 'current_balance' => (int) $tempCustomer->current_balance,
                 'visit_order' => 0,
-                'visited' => in_array(0, $todayOrderCustomerIds) || in_array(0, $todayPaymentCustomerIds)
+                'visited' => in_array(0, $todayOrderCustomerIds) || in_array(0, $todayPaymentCustomerIds),
+                'active_order_id' => null,
+                'active_order_status' => null,
+                'in_trip' => false,
             ];
         }
 
@@ -456,6 +496,7 @@ class SalesOrderController extends Controller
                 if ($visitOrder <= 0) {
                     $visitOrder = $orderIndex;
                 }
+                $activeInfo = $activeOrderByCustomer[(int) $customer->id] ?? null;
                 $todayRouteCustomers[] = [
                     'id' => (int) $customer->id,
                     'name' => (string) $customer->name,
@@ -463,7 +504,12 @@ class SalesOrderController extends Controller
                     'address' => $customer->address,
                     'current_balance' => (int) $customer->current_balance,
                     'visit_order' => $visitOrder,
-                    'visited' => in_array($customer->id, $todayOrderCustomerIds) || in_array($customer->id, $todayPaymentCustomerIds)
+                    'visited' => in_array($customer->id, $todayOrderCustomerIds)
+                        || in_array($customer->id, $todayPaymentCustomerIds)
+                        || $activeInfo !== null,
+                    'active_order_id' => $activeInfo['id'] ?? null,
+                    'active_order_status' => $activeInfo['status'] ?? null,
+                    'in_trip' => (bool) ($activeInfo['in_trip'] ?? false),
                 ];
                 $orderIndex++;
             }

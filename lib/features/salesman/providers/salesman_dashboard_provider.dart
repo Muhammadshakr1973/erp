@@ -39,6 +39,9 @@ class DashboardCustomer {
   final int currentBalance;
   final int visitOrder;
   final bool visited;
+  final int? activeOrderId;
+  final String? activeOrderStatus;
+  final bool inTrip;
 
   DashboardCustomer({
     required this.id,
@@ -48,6 +51,9 @@ class DashboardCustomer {
     required this.currentBalance,
     required this.visitOrder,
     required this.visited,
+    this.activeOrderId,
+    this.activeOrderStatus,
+    this.inTrip = false,
   });
 
   factory DashboardCustomer.fromJson(Map<String, dynamic> json) {
@@ -66,6 +72,19 @@ class DashboardCustomer {
         ? rawVisitOrder.toInt()
         : (int.tryParse(rawVisitOrder?.toString() ?? '0') ?? 0);
 
+    final rawActiveOrderId = json['active_order_id'];
+    final parsedActiveOrderId = rawActiveOrderId == null
+        ? null
+        : (rawActiveOrderId is num
+            ? rawActiveOrderId.toInt()
+            : int.tryParse(rawActiveOrderId.toString()));
+
+    final rawActiveOrderStatus = json['active_order_status']?.toString();
+    final parsedInTrip = json['in_trip'] == true ||
+        json['in_trip'] == 1 ||
+        json['in_trip'] == '1' ||
+        json['in_trip'] == 'true';
+
     return DashboardCustomer(
       id: parsedId,
       name: json['name']?.toString() ?? '',
@@ -77,6 +96,12 @@ class DashboardCustomer {
           json['visited'] == 1 ||
           json['visited'] == '1' ||
           json['visited'] == 'true',
+      activeOrderId: parsedActiveOrderId,
+      activeOrderStatus:
+          (rawActiveOrderStatus != null && rawActiveOrderStatus.isNotEmpty)
+              ? rawActiveOrderStatus.toUpperCase()
+              : null,
+      inTrip: parsedInTrip,
     );
   }
 }

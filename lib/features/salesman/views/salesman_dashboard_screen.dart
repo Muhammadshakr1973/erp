@@ -143,7 +143,12 @@ class SalesmanDashboardScreen extends ConsumerWidget {
                       user,
                       myVan,
                     ),
-                    _buildTodayVisitPlan(context, ref, dashboard),
+                    _buildTodayVisitPlan(
+                      context,
+                      ref,
+                      dashboard,
+                      ordersAsync.valueOrNull,
+                    ),
                   ],
                 ),
                 loading: () => const Center(
@@ -884,6 +889,7 @@ class SalesmanDashboardScreen extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     SalesmanDashboardData dashboard,
+    List<OrderModel>? orders,
   ) {
     final theme = Theme.of(context);
     final customers = dashboard.todayRouteCustomers;
@@ -892,7 +898,42 @@ class SalesmanDashboardScreen extends ConsumerWidget {
       return const SizedBox.shrink();
     }
 
-    final visitedCount = customers.where((c) => c.visited && c.id != 0).length;
+    // Build live lookup of active (non-delivered, non-cancelled) orders per customer
+    // so the visit card updates smartly without reload and always matches tap behavior.
+    final activeOrderByCustomerId = <int, OrderModel>{};
+    if (orders != null) {
+      for (final o in orders) {
+        final st = o.status.toUpperCase();
+        if (st == OrderModel.statusDelivered ||
+            st == OrderModel.statusCancelled) {
+          continue;
+        }
+        final existing = activeOrderByCustomerId[o.customerId];
+        if (existing == null ||
+            (st == OrderModel.statusInDelivery &&
+                existing.status.toUpperCase() != OrderModel.statusInDelivery)) {
+          activeOrderByCustomerId[o.customerId] = o;
+        }
+      }
+    }
+
+    bool resolveIsVisited(DashboardCustomer c) {
+      if (c.id == 0) return false;
+      return c.visited || activeOrderByCustomerId.containsKey(c.id);
+    }
+
+    bool resolveIsInTrip(DashboardCustomer c) {
+      if (c.id == 0) return false;
+      final liveOrder = activeOrderByCustomerId[c.id];
+      final liveStatus = liveOrder?.status.toUpperCase();
+      return c.inTrip ||
+          c.activeOrderStatus == OrderModel.statusInDelivery ||
+          liveStatus == OrderModel.statusInDelivery;
+    }
+
+    final visitedCount = customers
+        .where((c) => c.id != 0 && resolveIsVisited(c))
+        .length;
     final totalCount = customers.where((c) => c.id != 0).length;
     final progress = totalCount > 0 ? visitedCount / totalCount : 0.0;
 
@@ -937,7 +978,8 @@ class SalesmanDashboardScreen extends ConsumerWidget {
           itemBuilder: (context, index) {
             final customer = customers[index];
             final isTemp = customer.id == 0;
-            final isVisited = !isTemp && customer.visited;
+            final isInTrip = resolveIsInTrip(customer);
+            final isVisited = resolveIsVisited(customer) || isInTrip;
 
             return AppCard(
               onTap: () {
@@ -948,7 +990,9 @@ class SalesmanDashboardScreen extends ConsumerWidget {
                   : () {
                       context.push('/customer/${customer.id}');
                     },
-              color: isVisited ? Colors.green.withValues(alpha: 0.05) : null,
+              color: isInTrip
+                  ? AppColors.warning.withValues(alpha: 0.06)
+                  : (isVisited ? Colors.green.withValues(alpha: 0.05) : null),
               child: Row(
                 children: [
                   Container(
@@ -959,9 +1003,11 @@ class SalesmanDashboardScreen extends ConsumerWidget {
                           ? theme.colorScheme.primaryContainer.withValues(
                               alpha: 0.3,
                             )
-                          : (isVisited
-                                ? AppColors.success.withValues(alpha: 0.1)
-                                : theme.colorScheme.primaryContainer),
+                          : (isInTrip
+                                ? AppColors.warning.withValues(alpha: 0.14)
+                                : (isVisited
+                                      ? AppColors.success.withValues(alpha: 0.1)
+                                      : theme.colorScheme.primaryContainer)),
                       shape: BoxShape.circle,
                       border: isTemp
                           ? Border.all(
@@ -979,19 +1025,27 @@ class SalesmanDashboardScreen extends ConsumerWidget {
                               color: theme.colorScheme.primary,
                               size: 18,
                             )
-                          : (isVisited
+                          : (isInTrip
                                 ? const Icon(
-                                    Icons.check,
-                                    color: AppColors.success,
+                                    Icons.local_shipping_outlined,
+                                    color: AppColors.warning,
                                     size: 18,
                                   )
-                                : Text(
-                                    '${customer.visitOrder > 0 ? customer.visitOrder : index}',
-                                    style: AppTextStyles.bodyBold.copyWith(
-                                      color: theme.colorScheme.primary,
-                                      fontSize: 12,
-                                    ),
-                                  )),
+                                : (isVisited
+                                      ? const Icon(
+                                          Icons.check,
+                                          color: AppColors.success,
+                                          size: 18,
+                                        )
+                                      : Text(
+                                          '${customer.visitOrder > 0 ? customer.visitOrder : index}',
+                                          style: AppTextStyles.bodyBold
+                                              .copyWith(
+                                                color:
+                                                    theme.colorScheme.primary,
+                                                fontSize: 12,
+                                              ),
+                                        ))),
                     ),
                   ),
                   const SizedBox(width: AppSpacing.md),
@@ -1061,14 +1115,43 @@ class SalesmanDashboardScreen extends ConsumerWidget {
                           ),
                           const SizedBox(height: 4),
                         ],
-                        Text(
-                          isVisited ? 'سەردانکراوە' : 'سەردان نەکراوە',
-                          style: AppTextStyles.caption.copyWith(
-                            color: isVisited ? AppColors.success : Colors.grey,
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
+                        if (isInTrip) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.warning.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              'لە گەشتدایە',
+                              style: AppTextStyles.caption.copyWith(
+                                color: AppColors.warning,
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
                           ),
-                        ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'سەردانکراوە',
+                            style: AppTextStyles.caption.copyWith(
+                              color: AppColors.success,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ] else
+                          Text(
+                            isVisited ? 'سەردانکراوە' : 'سەردان نەکراوە',
+                            style: AppTextStyles.caption.copyWith(
+                              color: isVisited ? AppColors.success : Colors.grey,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
                       ],
                     ],
                   ),
