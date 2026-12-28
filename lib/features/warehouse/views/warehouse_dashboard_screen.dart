@@ -195,9 +195,7 @@ class WarehouseDashboardScreen extends ConsumerWidget {
           LayoutBuilder(
             builder: (context, constraints) {
               int crossAxisCount = 2;
-              if (constraints.maxWidth >= 1024) {
-                crossAxisCount = 4;
-              } else if (constraints.maxWidth >= 600) {
+              if (constraints.maxWidth >= 600) {
                 crossAxisCount = 3;
               }
 
@@ -213,7 +211,7 @@ class WarehouseDashboardScreen extends ConsumerWidget {
                 mainAxisSpacing: AppSpacing.md,
                 childAspectRatio: childAspectRatio,
                 children: List.generate(
-                  4,
+                  3,
                   (index) => const AppCard(
                     padding: EdgeInsets.symmetric(
                       horizontal: AppSpacing.md,
@@ -272,9 +270,7 @@ class WarehouseDashboardScreen extends ConsumerWidget {
           LayoutBuilder(
             builder: (context, constraints) {
               int crossAxisCount = 2;
-              if (constraints.maxWidth >= 1024) {
-                crossAxisCount = 4;
-              } else if (constraints.maxWidth >= 600) {
+              if (constraints.maxWidth >= 600) {
                 crossAxisCount = 3;
               }
 
@@ -336,21 +332,6 @@ class WarehouseDashboardScreen extends ConsumerWidget {
                             );
                           }
                         : null,
-                  ),
-                  _buildInteractiveStatCard(
-                    context,
-                    title: 'کاڵای کەمبوو',
-                    value: data.lowStockCount.toString(),
-                    subtitle: 'لەژێر ئاستی کەمینە',
-                    icon: Icons.warning_amber_rounded,
-                    color: AppColors.danger,
-                    isAlert: data.lowStockCount > 0,
-                    isDimmed: data.lowStockCount == 0,
-                    onTap: () {
-                      ref.read(warehouseLowStockFilterProvider.notifier).state =
-                          true;
-                      ref.read(warehouseTabIndexProvider.notifier).state = 2;
-                    },
                   ),
                 ],
               );
