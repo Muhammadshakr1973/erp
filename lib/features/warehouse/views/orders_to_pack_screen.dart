@@ -32,11 +32,6 @@ class OrdersToPackScreen extends ConsumerWidget {
         leadingWidth: showBack ? GardiAppBarLeading.backWithLogoWidth : null,
         leading: GardiAppBarLeading(
           showBackButton: showBack,
-          onRefresh: () async {
-            ref.invalidate(ordersToPackProvider);
-            ref.invalidate(warehouseListProvider);
-            await ref.read(ordersToPackProvider.future);
-          },
         ),
         title: warehousesAsync.when(
           data: (warehouses) {
@@ -139,6 +134,7 @@ class OrdersToPackScreen extends ConsumerWidget {
       body: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(ordersToPackProvider);
+          ref.invalidate(warehouseListProvider);
           await ref.read(ordersToPackProvider.future);
         },
         child: ordersAsync.when(
@@ -179,6 +175,7 @@ class OrdersToPackScreen extends ConsumerWidget {
             }
 
             return ListView.separated(
+              physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.all(AppSpacing.screenHorizontal),
               itemCount: orders.length,
               separatorBuilder: (context, index) =>
