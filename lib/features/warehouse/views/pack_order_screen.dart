@@ -616,6 +616,18 @@ class _PackOrderScreenState extends ConsumerState<PackOrderScreen> {
                         : (_optimisticPackedStates[item.id] ?? item.isPacked);
                         
                     final isPending = _pendingItemIds.contains(item.id);
+                    final rawUnit = item.productUnit?.trim() ?? '';
+                    final unit = rawUnit.isNotEmpty ? rawUnit : 'دانە';
+                    final rawUnitsPerCarton = item.unitsPerCarton ?? 1;
+                    final unitsPerCarton =
+                        rawUnitsPerCarton > 0 ? rawUnitsPerCarton : 1;
+                    final qtyText = Formatters.cleanNumberString(item.quantity);
+                    final totalPiecesText = Formatters.cleanNumberString(
+                      (item.quantity * unitsPerCarton).toStringAsFixed(4),
+                    );
+                    final quantityLabel = unit != 'دانە'
+                        ? '$qtyText $unit ($totalPiecesText دانە)'
+                        : '$qtyText $unit';
 
                     return AppCard(
                       key: ValueKey(item.id),
@@ -660,19 +672,12 @@ class _PackOrderScreenState extends ConsumerState<PackOrderScreen> {
                                   children: [
                                     Expanded(
                                       child: Text(
-                                        'بڕ: ${Formatters.cleanNumberString(item.quantity)} ${item.productUnit ?? 'دانە'}',
+                                        'بڕ: $quantityLabel',
                                         style: AppTextStyles.caption.copyWith(
                                           color: isPacked
                                               ? Colors.grey
                                               : theme.colorScheme.primary,
                                         ),
-                                      ),
-                                    ),
-                                    Text(
-                                      '${item.productUnit ?? 'دانە'} = ${item.unitsPerCarton ?? 1} دانە',
-                                      style: AppTextStyles.caption.copyWith(
-                                        color: Colors.grey,
-                                        fontSize: 11,
                                       ),
                                     ),
                                     if (isPending) ...[
