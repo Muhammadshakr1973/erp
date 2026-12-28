@@ -496,28 +496,6 @@ class WarehouseDashboardScreen extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Expanded(
-              child: const Text(
-                'پسوڵەکانی چاوەڕوانی پاکەتکردن',
-                style: AppTextStyles.h3,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            if (orders.isNotEmpty)
-              TextButton.icon(
-                onPressed: () {
-                  context.push('/orders-to-pack');
-                },
-                icon: const Icon(Icons.arrow_forward, size: 16),
-                label: const Text('بینینی هەمووی'),
-              ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.sm),
         if (orders.isEmpty)
           AppCard(
             child: Padding(
