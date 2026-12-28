@@ -79,6 +79,25 @@ class _CreateVanTransferDialogState
     super.dispose();
   }
 
+  String _productUnit(ProductModel? product) {
+    final rawUnit = product?.unit?.trim() ?? '';
+    return rawUnit.isNotEmpty ? rawUnit : 'دانە';
+  }
+
+  String _formatQuantity(num quantity, ProductModel? product) {
+    final unit = _productUnit(product);
+    final qtyText = Formatters.cleanNumberString(quantity);
+    if (unit != 'دانە' && quantity != 0) {
+      final rawUnitsPerCarton = product?.unitsPerCarton ?? 1;
+      final unitsPerCarton = rawUnitsPerCarton > 0 ? rawUnitsPerCarton : 1;
+      final totalPiecesText = Formatters.cleanNumberString(
+        (quantity * unitsPerCarton).toStringAsFixed(4),
+      );
+      return '$qtyText $unit ($totalPiecesText دانە)';
+    }
+    return '$qtyText $unit';
+  }
+
   void _showAddProductDialog(List<ProductModel> allProducts) {
     final screenSize = MediaQuery.sizeOf(context);
     final isMobile = screenSize.shortestSide < AppBreakpoints.tabletMin;
@@ -220,7 +239,7 @@ class _CreateVanTransferDialogState
                               title: Text(p.name,
                                   style: AppTextStyles.bodyBold),
                               subtitle: Text(
-                                'باڕکۆد: ${p.barcode} • بەردەست لە کۆگای نێرەر: ${Formatters.cleanNumberString(availableInSource)} دانە',
+                                'باڕکۆد: ${p.barcode} • بەردەست لە کۆگای نێرەر: ${_formatQuantity(availableInSource, p)}',
                                 style: AppTextStyles.caption.copyWith(
                                   color: availableInSource > 0
                                       ? AppColors.success
@@ -254,7 +273,7 @@ class _CreateVanTransferDialogState
                                               BorderRadius.circular(8),
                                         ),
                                         child: Text(
-                                          '${Formatters.cleanNumberString(currentQtyInCart)} دانە',
+                                          '${Formatters.cleanNumberString(currentQtyInCart)} ${_productUnit(p)}',
                                           style: TextStyle(
                                             color: theme.colorScheme.primary,
                                             fontWeight: FontWeight.bold,
@@ -363,7 +382,7 @@ class _CreateVanTransferDialogState
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'بڕی بەردەست لە کۆگای نێرەر: ${Formatters.cleanNumberString(available)} دانە',
+                    'بڕی بەردەست لە کۆگای نێرەر: ${_formatQuantity(available, product)}',
                     style: AppTextStyles.caption,
                     textAlign: TextAlign.center,
                   ),
@@ -944,7 +963,7 @@ class _CreateVanTransferDialogState
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(name, style: AppTextStyles.bodyBold),
-                                    Text('بەردەست لە نێرەر: ${Formatters.cleanNumberString(available)} دانە',
+                                    Text('بەردەست لە نێرەر: ${_formatQuantity(available, product)}',
                                         style: AppTextStyles.caption),
                                   ],
                                 ),
@@ -957,7 +976,7 @@ class _CreateVanTransferDialogState
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(
-                                  '${entry.value} دانە',
+                                  '${Formatters.cleanNumberString(entry.value)} ${_productUnit(product)}',
                                   style: const TextStyle(
                                     fontWeight: FontWeight.bold,
                                     color: Colors.orange,
