@@ -259,12 +259,8 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
     return Scaffold(
       appBar: AppBar(
         leadingWidth: GardiAppBarLeading.backWithLogoWidth,
-        leading: GardiAppBarLeading(
+        leading: const GardiAppBarLeading(
           showBackButton: true,
-          onRefresh: () async {
-            ref.invalidate(singleOrderProvider(widget.orderId));
-            await ref.read(singleOrderProvider(widget.orderId).future);
-          },
         ),
         title: Row(
           mainAxisSize: MainAxisSize.min,

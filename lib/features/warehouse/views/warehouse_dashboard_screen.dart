@@ -34,14 +34,7 @@ class WarehouseDashboardScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        leading: GardiAppBarLeading(
-          onRefresh: () async {
-            ref.invalidate(warehouseDashboardProvider);
-            ref.invalidate(readyOrdersForDeliveryProvider);
-            ref.invalidate(warehouseListProvider);
-            await ref.read(warehouseDashboardProvider.future);
-          },
-        ),
+        leading: const GardiAppBarLeading(),
         title: warehousesAsync.when(
           data: (warehouses) {
             final activeWarehouse = warehouses.firstWhere(
@@ -160,6 +153,7 @@ class WarehouseDashboardScreen extends ConsumerWidget {
           ref.invalidate(ordersToPackProvider);
           ref.invalidate(warehouseStocksProvider);
           ref.invalidate(readyOrdersForDeliveryProvider);
+          ref.invalidate(warehouseListProvider);
           await ref.read(warehouseDashboardProvider.future);
         },
         child: dashboardAsync.when(

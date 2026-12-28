@@ -55,12 +55,7 @@ class _AdminRoutesScreenState extends ConsumerState<AdminRoutesScreen> {
     return Scaffold(
       backgroundColor: theme.colorScheme.surface,
       appBar: AppBar(
-        leading: GardiAppBarLeading(
-          onRefresh: () async {
-            ref.invalidate(routeListProvider);
-            await ref.read(routeListProvider.future);
-          },
-        ),
+        leading: const GardiAppBarLeading(),
         title: const Text('ڕاوتەکان (گەڕەکەکان)', style: AppTextStyles.h2),
         actions: [
           IconButton(

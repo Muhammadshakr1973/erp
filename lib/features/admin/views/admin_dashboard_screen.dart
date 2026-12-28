@@ -53,15 +53,8 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
       appBar: AppBar(
         leadingWidth: 46,
         titleSpacing: 4,
-        leading: GardiAppBarLeading(
+        leading: const GardiAppBarLeading(
           logoSize: 34,
-          onRefresh: () async {
-            ref.invalidate(dashboardProvider);
-            ref.invalidate(salesBySalesmanReportProvider(const {}));
-            ref.invalidate(todayRouteAssignmentsProvider);
-            ref.invalidate(routeListProvider);
-            await ref.read(dashboardProvider.future);
-          },
         ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -120,6 +113,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
           ref.invalidate(salesBySalesmanReportProvider(const {}));
           ref.invalidate(todayRouteAssignmentsProvider);
           ref.invalidate(routeListProvider);
+          await ref.read(dashboardProvider.future);
         },
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),

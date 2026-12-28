@@ -96,6 +96,17 @@ class _GardiRefreshLogoState extends State<GardiRefreshLogo> {
   @override
   Widget build(BuildContext context) {
     final busy = _isBusy;
+    if (widget.onRefresh == null && widget.onTap == null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+        child: GardiLogo(
+          height: widget.size,
+          width: widget.size,
+          fit: BoxFit.contain,
+        ),
+      );
+    }
+
     final logoWidget = Tooltip(
       message: widget.tooltip,
       child: Material(
@@ -137,7 +148,7 @@ class _GardiRefreshLogoState extends State<GardiRefreshLogo> {
   }
 }
 
-/// Reusable AppBar leading widget displaying clickable Gardi refresh logo with optional back button.
+/// Reusable AppBar leading widget displaying Gardi logo (clickable refresh logo when [onRefresh] is provided, static logo otherwise) with optional back button.
 /// When [showBackButton] is true, pass `leadingWidth: GardiAppBarLeading.backWithLogoWidth` on the AppBar.
 class GardiAppBarLeading extends StatelessWidget {
   static const double backWithLogoWidth = 96;
@@ -157,6 +168,24 @@ class GardiAppBarLeading extends StatelessWidget {
     this.logoSize = 36,
   });
 
+  Widget _buildLogo(double size) {
+    if (onRefresh == null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+        child: GardiLogo(
+          height: size,
+          width: size,
+          fit: BoxFit.contain,
+        ),
+      );
+    }
+    return GardiRefreshLogo(
+      onRefresh: onRefresh,
+      size: size,
+      tooltip: tooltip,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (showBackButton) {
@@ -166,11 +195,7 @@ class GardiAppBarLeading extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             BackButton(onPressed: onBack),
-            GardiRefreshLogo(
-              onRefresh: onRefresh,
-              size: logoSize < 34 ? logoSize : 32,
-              tooltip: tooltip,
-            ),
+            _buildLogo(logoSize < 34 ? logoSize : 32),
           ],
         ),
       );
@@ -178,11 +203,7 @@ class GardiAppBarLeading extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
       child: Center(
-        child: GardiRefreshLogo(
-          onRefresh: onRefresh,
-          size: logoSize,
-          tooltip: tooltip,
-        ),
+        child: _buildLogo(logoSize),
       ),
     );
   }

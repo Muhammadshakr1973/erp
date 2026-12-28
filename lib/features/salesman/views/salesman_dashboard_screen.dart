@@ -52,14 +52,8 @@ class SalesmanDashboardScreen extends ConsumerWidget {
       appBar: AppBar(
         leadingWidth: 46,
         titleSpacing: 4,
-        leading: GardiAppBarLeading(
+        leading: const GardiAppBarLeading(
           logoSize: 34,
-          onRefresh: () async {
-            ref.invalidate(salesmanDashboardProvider);
-            ref.invalidate(ordersListProvider);
-            ref.invalidate(myAssignedVanWarehouseProvider);
-            await ref.read(salesmanDashboardProvider.future);
-          },
         ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -112,6 +106,7 @@ class SalesmanDashboardScreen extends ConsumerWidget {
       ),
       body: RefreshIndicator(
         onRefresh: () async {
+          ref.invalidate(myAssignedVanWarehouseProvider);
           await Future.wait([
             ref.read(ordersListProvider.notifier).refreshSilently(),
             ref

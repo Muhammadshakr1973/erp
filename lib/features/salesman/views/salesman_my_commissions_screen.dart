@@ -577,13 +577,8 @@ class _SalesmanMyCommissionsScreenState
     return Scaffold(
       appBar: AppBar(
         leadingWidth: GardiAppBarLeading.backWithLogoWidth,
-        leading: GardiAppBarLeading(
+        leading: const GardiAppBarLeading(
           showBackButton: true,
-          onRefresh: () async {
-            ref.invalidate(myCommissionsProvider);
-            ref.invalidate(myCommissionSummaryProvider);
-            await ref.read(myCommissionSummaryProvider.future);
-          },
         ),
         title: const Text('کۆمسیۆنەکانم', style: AppTextStyles.h2),
       ),
@@ -591,6 +586,7 @@ class _SalesmanMyCommissionsScreenState
         onRefresh: () async {
           ref.invalidate(myCommissionsProvider);
           ref.invalidate(myCommissionSummaryProvider);
+          await ref.read(myCommissionSummaryProvider.future);
         },
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),

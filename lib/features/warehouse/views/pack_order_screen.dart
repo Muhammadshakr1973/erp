@@ -510,12 +510,8 @@ class _PackOrderScreenState extends ConsumerState<PackOrderScreen> {
     return Scaffold(
       appBar: AppBar(
         leadingWidth: GardiAppBarLeading.backWithLogoWidth,
-        leading: GardiAppBarLeading(
+        leading: const GardiAppBarLeading(
           showBackButton: true,
-          onRefresh: () async {
-            ref.invalidate(ordersToPackProvider);
-            await ref.read(ordersToPackProvider.future);
-          },
         ),
         title: Text(
           'پاکەتکردنی #${widget.orderId}',

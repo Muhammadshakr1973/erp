@@ -41,12 +41,8 @@ class _TripOrdersScreenState extends ConsumerState<TripOrdersScreen> {
     return Scaffold(
       appBar: AppBar(
         leadingWidth: GardiAppBarLeading.backWithLogoWidth,
-        leading: GardiAppBarLeading(
+        leading: const GardiAppBarLeading(
           showBackButton: true,
-          onRefresh: () async {
-            ref.invalidate(tripDetailProvider(intParsedId));
-            await ref.read(tripDetailProvider(intParsedId).future);
-          },
         ),
         title: Text('وردەکاری گەشت #$intParsedId', style: AppTextStyles.h2),
       ),

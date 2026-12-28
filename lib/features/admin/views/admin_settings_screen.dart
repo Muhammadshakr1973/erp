@@ -506,17 +506,6 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
         leadingWidth: showBack ? GardiAppBarLeading.backWithLogoWidth : null,
         leading: GardiAppBarLeading(
           showBackButton: showBack,
-          onRefresh: () async {
-            _hasPopulatedForm = false;
-            await ref.read(systemSettingsProvider.notifier).fetchSettings();
-            if (!mounted) return;
-            final latest = ref.read(systemSettingsProvider).valueOrNull;
-            if (latest != null) {
-              setState(() {
-                _populateFromModel(latest, force: true);
-              });
-            }
-          },
         ),
         title: const Text('ڕێکخستنەکانی سیستەم', style: AppTextStyles.h2),
         actions: [

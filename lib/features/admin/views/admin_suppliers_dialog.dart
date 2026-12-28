@@ -301,12 +301,7 @@ class _AdminSuppliersFullscreenDialogState
       child: Scaffold(
         appBar: AppBar(
           automaticallyImplyLeading: false,
-          leading: GardiAppBarLeading(
-            onRefresh: () async {
-              ref.invalidate(suppliersListProvider);
-              await ref.read(suppliersListProvider.future);
-            },
-          ),
+          leading: const GardiAppBarLeading(),
           title: const Text(
             'کۆمپانیاکان',
             style: AppTextStyles.h2,
