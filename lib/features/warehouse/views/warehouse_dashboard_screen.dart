@@ -4,7 +4,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/components/notification_badge_button.dart';
 import '../../../core/components/app_card.dart';
-import '../../../core/components/app_button.dart';
 import '../../../core/components/status_badge.dart';
 import '../../../core/components/error_state.dart';
 import '../../../core/components/gardi_logo.dart';
@@ -358,8 +357,6 @@ class WarehouseDashboardScreen extends ConsumerWidget {
             },
           ),
           const SizedBox(height: AppSpacing.lg),
-          _buildQuickActionsRow(context, ref, data),
-          const SizedBox(height: AppSpacing.lg),
           _buildPendingOrdersSection(context, ref, data.recentOrders),
           if (data.lowStockItems.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.lg),
@@ -507,47 +504,6 @@ class WarehouseDashboardScreen extends ConsumerWidget {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildQuickActionsRow(
-    BuildContext context,
-    WidgetRef ref,
-    WarehouseDashboardData data,
-  ) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isCompact = constraints.maxWidth < 400;
-        final packingText = isCompact
-            ? 'پاکەتکردن (${data.pendingPackingCount})'
-            : 'پاکەتکردنی پسوڵەکان (${data.pendingPackingCount})';
-
-        return Row(
-          children: [
-            Expanded(
-              child: AppButton(
-                text: packingText,
-                icon: AppIcons.orderStatus,
-                onPressed: () {
-                  context.push('/orders-to-pack');
-                },
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: AppButton(
-                text: 'پشکنینی ستۆک',
-                icon: Icons.inventory_2_outlined,
-                type: AppButtonType.outline,
-                onPressed: () {
-                  ref.read(warehouseLowStockFilterProvider.notifier).state = false;
-                  ref.read(warehouseTabIndexProvider.notifier).state = 2;
-                },
-              ),
-            ),
-          ],
-        );
-      },
     );
   }
 
