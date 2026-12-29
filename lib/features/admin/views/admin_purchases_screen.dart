@@ -15,6 +15,7 @@ import '../../../core/components/app_snackbar.dart';
 import '../../../core/components/gardi_logo.dart';
 import '../../../core/components/permission_guard.dart';
 import '../../../core/components/camera_barcode_scanner.dart';
+import '../../../core/components/customer_avatar.dart';
 import '../../../core/theme/app_breakpoints.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_icons.dart';
@@ -1695,6 +1696,428 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
     );
   }
 
+  void _showLowStockImagePreview(ProductModel product) {
+    final rawUrl = product.imagePath?.trim() ?? '';
+    if (rawUrl.isEmpty) return;
+
+    bool useProxy = false;
+    bool failed = false;
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (dialogCtx) {
+        final theme = Theme.of(dialogCtx);
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            final targetUrl = useProxy
+                ? Formatters.proxyImageUrl(rawUrl)
+                : Formatters.directImageUrl(rawUrl);
+
+            return Dialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              insetPadding: const EdgeInsets.all(16),
+              clipBehavior: Clip.antiAlias,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: 460,
+                  maxHeight: MediaQuery.of(context).size.height * 0.78,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surfaceContainerHighest
+                            .withValues(alpha: 0.45),
+                        border: Border(
+                          bottom: BorderSide(
+                            color: theme.colorScheme.outline
+                                .withValues(alpha: 0.2),
+                          ),
+                        ),
+                      ),
+                      child: Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: Row(
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.close),
+                              tooltip: 'داخستن',
+                              onPressed: () => Navigator.of(dialogCtx).pop(),
+                            ),
+                            Expanded(
+                              child: Directionality(
+                                textDirection: TextDirection.rtl,
+                                child: Text(
+                                  product.name,
+                                  style: AppTextStyles.bodyBold,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.right,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Flexible(
+                      child: Container(
+                        color: theme.colorScheme.surface,
+                        padding: const EdgeInsets.all(12),
+                        child: (targetUrl.isEmpty || failed)
+                            ? Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(32),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.broken_image_outlined,
+                                        size: 48,
+                                        color:
+                                            theme.colorScheme.onSurfaceVariant,
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        'بارکردنی وێنەکە سەرکەوتوو نەبوو',
+                                        style: AppTextStyles.caption,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              )
+                            : InteractiveViewer(
+                                minScale: 0.8,
+                                maxScale: 3.5,
+                                child: Center(
+                                  child: Image.network(
+                                    targetUrl,
+                                    fit: BoxFit.contain,
+                                    loadingBuilder:
+                                        (context, child, loadingProgress) {
+                                      if (loadingProgress == null) return child;
+                                      return const Padding(
+                                        padding: EdgeInsets.all(32),
+                                        child: CircularProgressIndicator(),
+                                      );
+                                    },
+                                    errorBuilder:
+                                        (context, error, stackTrace) {
+                                      if (!useProxy) {
+                                        WidgetsBinding.instance
+                                            .addPostFrameCallback((_) {
+                                          if (dialogCtx.mounted) {
+                                            setDialogState(() {
+                                              useProxy = true;
+                                            });
+                                          }
+                                        });
+                                      } else if (!failed) {
+                                        WidgetsBinding.instance
+                                            .addPostFrameCallback((_) {
+                                          if (dialogCtx.mounted) {
+                                            setDialogState(() {
+                                              failed = true;
+                                            });
+                                          }
+                                        });
+                                      }
+                                      return const Padding(
+                                        padding: EdgeInsets.all(32),
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                              ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildLowStockProductCard({
+    required ThemeData theme,
+    required ProductModel prod,
+    required bool isChecked,
+    required bool isWide,
+    required VoidCallback onToggleCheck,
+    required VoidCallback onAddToCart,
+  }) {
+    final isDark = theme.brightness == Brightness.dark;
+    final isOutOfStock = prod.totalStock <= 0;
+    final statusColor = isOutOfStock ? AppColors.danger : AppColors.warning;
+    final unitStr = Formatters.productUnit(prod.unit);
+    final stockText = Formatters.cleanNumberString(prod.totalStock);
+    final minStockText = Formatters.cleanNumberString(prod.minStockLevel);
+    final shortage = prod.minStockLevel > prod.totalStock
+        ? (prod.minStockLevel - prod.totalStock)
+        : 0.0;
+    final hasImage =
+        prod.imagePath != null && prod.imagePath!.trim().isNotEmpty;
+    final hasBarcode = prod.barcode.trim().isNotEmpty;
+    final hasCost = prod.costPrice > 0;
+
+    final cardBg = isChecked
+        ? theme.colorScheme.primary.withValues(alpha: isDark ? 0.16 : 0.08)
+        : theme.colorScheme.surface.withValues(alpha: isDark ? 0.92 : 1.0);
+    final cardBorder = isChecked
+        ? theme.colorScheme.primary.withValues(alpha: 0.75)
+        : statusColor.withValues(alpha: isDark ? 0.25 : 0.22);
+
+    return Material(
+      color: cardBg,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onToggleCheck,
+        borderRadius: BorderRadius.circular(12),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: cardBorder,
+              width: isChecked ? 1.4 : 1.0,
+            ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              // Compact animated checkbox (whole card toggles check too)
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                width: 21,
+                height: 21,
+                decoration: BoxDecoration(
+                  color: isChecked
+                      ? theme.colorScheme.primary
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: isChecked
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.outline.withValues(alpha: 0.65),
+                    width: 1.6,
+                  ),
+                ),
+                child: isChecked
+                    ? Icon(
+                        Icons.check_rounded,
+                        size: 15,
+                        color: theme.colorScheme.onPrimary,
+                      )
+                    : null,
+              ),
+              const SizedBox(width: 8),
+
+              // Product thumbnail image (tap to preview enlarged)
+              GestureDetector(
+                onTap: hasImage ? () => _showLowStockImagePreview(prod) : null,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: statusColor.withValues(alpha: 0.45),
+                          width: 1.2,
+                        ),
+                      ),
+                      child: CustomerAvatar(
+                        imageUrl: prod.imagePath,
+                        size: 52,
+                        borderRadius: 9,
+                        placeholderIcon: Icons.inventory_2_outlined,
+                        iconSize: 22,
+                        backgroundColor: statusColor.withValues(alpha: 0.1),
+                        iconColor: statusColor,
+                      ),
+                    ),
+                    if (hasImage)
+                      Positioned(
+                        bottom: -2,
+                        left: -2,
+                        child: Container(
+                          padding: const EdgeInsets.all(2),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.surface
+                                .withValues(alpha: 0.92),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: theme.colorScheme.outline
+                                  .withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Icon(
+                            Icons.zoom_in_rounded,
+                            size: 11,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+
+              // Product name, stock status, min/shortage, cost & barcode
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      prod.name,
+                      style: AppTextStyles.bodyBold.copyWith(
+                        fontSize: 13.5,
+                        height: 1.2,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 5,
+                      runSpacing: 3,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: statusColor.withValues(
+                              alpha: isDark ? 0.2 : 0.13,
+                            ),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: statusColor.withValues(alpha: 0.35),
+                              width: 0.8,
+                            ),
+                          ),
+                          child: Text(
+                            'مەوجود: $stockText $unitStr',
+                            style: AppTextStyles.caption.copyWith(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.bold,
+                              color: statusColor,
+                              height: 1.1,
+                            ),
+                          ),
+                        ),
+                        if (prod.minStockLevel > 0)
+                          Text(
+                            'کەمترین: $minStockText',
+                            style: AppTextStyles.caption.copyWith(
+                              fontSize: 10.5,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        if (shortage > 0)
+                          Text(
+                            '• کەمی: ${Formatters.cleanNumberString(shortage)}',
+                            style: AppTextStyles.caption.copyWith(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.danger,
+                            ),
+                          ),
+                      ],
+                    ),
+                    if (hasCost || hasBarcode) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        [
+                          if (hasCost)
+                            'تێچوو: ${Formatters.currency(prod.costPrice)}',
+                          if (hasBarcode) 'بارکۆد: ${prod.barcode}',
+                        ].join('  •  '),
+                        style: AppTextStyles.caption.copyWith(
+                          fontSize: 10.5,
+                          color: theme.colorScheme.onSurfaceVariant
+                              .withValues(alpha: 0.85),
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+
+              // Prominent one-tap Add to Purchase Invoice button
+              Material(
+                color: theme.colorScheme.primary,
+                borderRadius: BorderRadius.circular(10),
+                elevation: 0,
+                child: InkWell(
+                  onTap: onAddToCart,
+                  borderRadius: BorderRadius.circular(10),
+                  child: Tooltip(
+                    message: 'زیادکردن بۆ پسوڵەی کڕین',
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isWide ? 11 : 10,
+                        vertical: isWide ? 9 : 10,
+                      ),
+                      child: isWide
+                          ? Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.add_shopping_cart_rounded,
+                                  size: 16,
+                                  color: theme.colorScheme.onPrimary,
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  'زیادکردن',
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: theme.colorScheme.onPrimary,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 11.5,
+                                  ),
+                                ),
+                              ],
+                            )
+                          : Icon(
+                              Icons.add_shopping_cart_rounded,
+                              size: 20,
+                              color: theme.colorScheme.onPrimary,
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _submitPurchaseInvoice() async {
     if (_isSubmittingPO) return;
     if (_purchaseCart.isEmpty) {
@@ -2609,7 +3032,15 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
         return LayoutBuilder(
           builder: (context, constraints) {
             final availableHeight = constraints.maxHeight;
-            final lowStockMaxHeight = max(65.0, min(120.0, availableHeight * 0.22));
+            final isWideLowStock = constraints.maxWidth >= 460;
+            final maxSafeLowStockList = max(72.0, availableHeight - 350.0);
+            final lowStockMaxHeight = min(
+              maxSafeLowStockList,
+              max(110.0, min(290.0, availableHeight * 0.36)),
+            );
+            final allVisibleChecked = filteredLowStock.isNotEmpty &&
+                filteredLowStock
+                    .every((p) => _checkedProductIds.contains(p.id));
 
             return Scaffold(
               backgroundColor: Colors.transparent,
@@ -2619,12 +3050,16 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                 // Section 1: Note/Notice of Low Stock / Needed Products (کەمی ستۆک / پێویست بۆ کڕین)
                 if (lowStockProducts.isNotEmpty)
                   Container(
-                    margin: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: 2),
+                    margin: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.sm,
+                      vertical: 3,
+                    ),
                     decoration: BoxDecoration(
-                      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-                      borderRadius: BorderRadius.circular(12),
+                      color: theme.colorScheme.surfaceContainerHighest
+                          .withValues(alpha: 0.42),
+                      borderRadius: BorderRadius.circular(14),
                       border: Border.all(
-                        color: AppColors.warning.withValues(alpha: 0.3),
+                        color: AppColors.warning.withValues(alpha: 0.38),
                       ),
                     ),
                     child: Column(
@@ -2636,25 +3071,57 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                               _isLowStockExpanded = !_isLowStockExpanded;
                             });
                           },
-                          borderRadius: BorderRadius.circular(12),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 6),
+                          borderRadius: _isLowStockExpanded
+                              ? const BorderRadius.vertical(
+                                  top: Radius.circular(14),
+                                )
+                              : BorderRadius.circular(14),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.sm,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.warning.withValues(alpha: 0.08),
+                              borderRadius: _isLowStockExpanded
+                                  ? const BorderRadius.vertical(
+                                      top: Radius.circular(13),
+                                    )
+                                  : BorderRadius.circular(13),
+                            ),
                             child: Row(
                               children: [
-                                const Icon(Icons.warning_amber_rounded, color: AppColors.warning, size: 20),
+                                Container(
+                                  width: 28,
+                                  height: 28,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.warning
+                                        .withValues(alpha: 0.16),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: const Icon(
+                                    Icons.warning_amber_rounded,
+                                    color: AppColors.warning,
+                                    size: 18,
+                                  ),
+                                ),
                                 const SizedBox(width: AppSpacing.xs),
                                 Expanded(
                                   child: Text(
                                     'تێبینی: ${lowStockProducts.length} کاڵا گەیشتوونەتە کەمترین بڕی ستۆک و پێویستن بۆ کڕین',
                                     style: AppTextStyles.caption.copyWith(
                                       fontWeight: FontWeight.bold,
+                                      fontSize: 12,
                                       color: theme.colorScheme.onSurface,
                                     ),
                                   ),
                                 ),
                                 Icon(
-                                  _isLowStockExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
-                                  size: 20,
+                                  _isLowStockExpanded
+                                      ? Icons.keyboard_arrow_up_rounded
+                                      : Icons.keyboard_arrow_down_rounded,
+                                  size: 22,
+                                  color: theme.colorScheme.onSurfaceVariant,
                                 ),
                               ],
                             ),
@@ -2663,93 +3130,172 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                         if (_isLowStockExpanded) ...[
                           const Divider(height: 1),
                           Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppSpacing.sm,
-                              vertical: 4,
+                            padding: const EdgeInsets.fromLTRB(
+                              AppSpacing.sm,
+                              6,
+                              AppSpacing.sm,
+                              4,
                             ),
-                            child: Container(
-                              height: 34,
-                              decoration: BoxDecoration(
-                                color: theme.colorScheme.surface.withValues(
-                                  alpha: 0.85,
-                                ),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: theme.colorScheme.outline.withValues(
-                                    alpha: 0.35,
+                            child: Row(
+                              children: [
+                                Tooltip(
+                                  message: allVisibleChecked
+                                      ? 'لابردنی دیاریکردنی هەموو'
+                                      : 'دیاریکردنی هەموو کاڵاکانی ئەم لیستە',
+                                  child: Material(
+                                    color: allVisibleChecked
+                                        ? theme.colorScheme.primary
+                                            .withValues(alpha: 0.18)
+                                        : theme.colorScheme.surface
+                                            .withValues(alpha: 0.85),
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(10),
+                                      onTap: filteredLowStock.isEmpty
+                                          ? null
+                                          : () {
+                                              _updatePurchaseViewState(() {
+                                                if (allVisibleChecked) {
+                                                  for (final p
+                                                      in filteredLowStock) {
+                                                    _checkedProductIds
+                                                        .remove(p.id);
+                                                  }
+                                                } else {
+                                                  for (final p
+                                                      in filteredLowStock) {
+                                                    _checkedProductIds
+                                                        .add(p.id);
+                                                  }
+                                                }
+                                              });
+                                            },
+                                      child: Container(
+                                        width: 34,
+                                        height: 34,
+                                        decoration: BoxDecoration(
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          border: Border.all(
+                                            color: allVisibleChecked
+                                                ? theme.colorScheme.primary
+                                                    .withValues(alpha: 0.6)
+                                                : theme.colorScheme.outline
+                                                    .withValues(alpha: 0.35),
+                                          ),
+                                        ),
+                                        child: Icon(
+                                          allVisibleChecked
+                                              ? Icons.check_box_rounded
+                                              : Icons.done_all_rounded,
+                                          size: 17,
+                                          color: allVisibleChecked
+                                              ? theme.colorScheme.primary
+                                              : theme
+                                                  .colorScheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ),
-                              ),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(9),
-                                child: Row(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    _buildLowStockBarSegment(
-                                      theme: theme,
-                                      label:
-                                          'هەموو (${lowStockProducts.length})',
-                                      selected: _lowStockFilter == 'all',
-                                      onTap: () => _updatePurchaseViewState(
-                                        () => _lowStockFilter = 'all',
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Container(
+                                    height: 34,
+                                    decoration: BoxDecoration(
+                                      color: theme.colorScheme.surface
+                                          .withValues(alpha: 0.85),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: theme.colorScheme.outline
+                                            .withValues(alpha: 0.35),
                                       ),
-                                      flex: 20,
                                     ),
-                                    Container(
-                                      width: 1,
-                                      color: theme.colorScheme.outline
-                                          .withValues(alpha: 0.28),
-                                    ),
-                                    _buildLowStockBarSegment(
-                                      theme: theme,
-                                      label: 'چێککراو ($activeCheckedCount)',
-                                      selected: _lowStockFilter == 'checked',
-                                      onTap: () => _updatePurchaseViewState(
-                                        () => _lowStockFilter = 'checked',
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(9),
+                                      child: Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          _buildLowStockBarSegment(
+                                            theme: theme,
+                                            label:
+                                                'هەموو (${lowStockProducts.length})',
+                                            selected: _lowStockFilter == 'all',
+                                            onTap: () =>
+                                                _updatePurchaseViewState(
+                                              () => _lowStockFilter = 'all',
+                                            ),
+                                            flex: 22,
+                                          ),
+                                          Container(
+                                            width: 1,
+                                            color: theme.colorScheme.outline
+                                                .withValues(alpha: 0.28),
+                                          ),
+                                          _buildLowStockBarSegment(
+                                            theme: theme,
+                                            label:
+                                                'چێککراو ($activeCheckedCount)',
+                                            selected:
+                                                _lowStockFilter == 'checked',
+                                            onTap: () =>
+                                                _updatePurchaseViewState(
+                                              () =>
+                                                  _lowStockFilter = 'checked',
+                                            ),
+                                            flex: 24,
+                                          ),
+                                          Container(
+                                            width: 1,
+                                            color: theme.colorScheme.outline
+                                                .withValues(alpha: 0.28),
+                                          ),
+                                          _buildLowStockBarSegment(
+                                            theme: theme,
+                                            label:
+                                                'چێکنەکراو (${lowStockProducts.length - activeCheckedCount})',
+                                            selected:
+                                                _lowStockFilter == 'unchecked',
+                                            onTap: () =>
+                                                _updatePurchaseViewState(
+                                              () => _lowStockFilter =
+                                                  'unchecked',
+                                            ),
+                                            flex: 27,
+                                          ),
+                                          Container(
+                                            width: 1,
+                                            color: theme.colorScheme.outline
+                                                .withValues(alpha: 0.28),
+                                          ),
+                                          _buildLowStockBarActionSegment(
+                                            theme: theme,
+                                            count: activeCheckedCount,
+                                            onTap: activeCheckedCount > 0
+                                                ? () =>
+                                                    _addCheckedProductsToCart(
+                                                      lowStockProducts,
+                                                    )
+                                                : null,
+                                            flex: 27,
+                                          ),
+                                        ],
                                       ),
-                                      flex: 24,
                                     ),
-                                    Container(
-                                      width: 1,
-                                      color: theme.colorScheme.outline
-                                          .withValues(alpha: 0.28),
-                                    ),
-                                    _buildLowStockBarSegment(
-                                      theme: theme,
-                                      label:
-                                          'چێکنەکراو (${lowStockProducts.length - activeCheckedCount})',
-                                      selected: _lowStockFilter == 'unchecked',
-                                      onTap: () => _updatePurchaseViewState(
-                                        () => _lowStockFilter = 'unchecked',
-                                      ),
-                                      flex: 28,
-                                    ),
-                                    Container(
-                                      width: 1,
-                                      color: theme.colorScheme.outline
-                                          .withValues(alpha: 0.28),
-                                    ),
-                                    _buildLowStockBarActionSegment(
-                                      theme: theme,
-                                      count: activeCheckedCount,
-                                      onTap: activeCheckedCount > 0
-                                          ? () => _addCheckedProductsToCart(
-                                                lowStockProducts,
-                                              )
-                                          : null,
-                                      flex: 28,
-                                    ),
-                                  ],
+                                  ),
                                 ),
-                              ),
+                              ],
                             ),
                           ),
                           ConstrainedBox(
-                            constraints: BoxConstraints(maxHeight: lowStockMaxHeight),
+                            constraints:
+                                BoxConstraints(maxHeight: lowStockMaxHeight),
                             child: filteredLowStock.isEmpty
                                 ? Padding(
-                                    padding: const EdgeInsets.symmetric(vertical: 8),
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 14,
+                                    ),
                                     child: Center(
                                       child: Text(
                                         'هیچ کاڵایەک لەم فلتەرەدا نییە',
@@ -2759,57 +3305,39 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                                   )
                                 : ListView.separated(
                                     shrinkWrap: true,
-                                    padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: 2),
+                                    padding: const EdgeInsets.fromLTRB(
+                                      AppSpacing.sm,
+                                      2,
+                                      AppSpacing.sm,
+                                      8,
+                                    ),
                                     itemCount: filteredLowStock.length,
-                                    separatorBuilder: (context, index) => const Divider(height: 1),
+                                    separatorBuilder: (context, index) =>
+                                        const SizedBox(height: 6),
                                     itemBuilder: (context, index) {
                                       final prod = filteredLowStock[index];
-                                      final isChecked = _checkedProductIds.contains(prod.id);
-                                      final unitStr = prod.unit?.trim().isNotEmpty == true ? prod.unit! : 'دانە';
+                                      final isChecked = _checkedProductIds
+                                          .contains(prod.id);
 
-                                      return Row(
-                                        children: [
-                                          Checkbox(
-                                            value: isChecked,
-                                            visualDensity: VisualDensity.compact,
-                                            onChanged: (val) {
-                                              _updatePurchaseViewState(() {
-                                                if (val == true) {
-                                                  _checkedProductIds.add(prod.id);
-                                                } else {
-                                                  _checkedProductIds.remove(prod.id);
-                                                }
-                                              });
-                                            },
-                                          ),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment: CrossAxisAlignment.start,
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Text(
-                                                  prod.name,
-                                                  style: AppTextStyles.bodyBold.copyWith(fontSize: 13),
-                                                  overflow: TextOverflow.ellipsis,
-                                                ),
-                                                Text(
-                                                  'کەمترین بڕی ستۆک: ${prod.minStockLevel} • بارکۆد: ${prod.barcode}',
-                                                  style: AppTextStyles.caption.copyWith(fontSize: 11),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                          StatusBadge(
-                                            label: 'مەوجود: ${prod.totalStock} $unitStr',
-                                            type: prod.totalStock <= 0 ? StatusBadgeType.danger : StatusBadgeType.warning,
-                                          ),
-                                          const SizedBox(width: 4),
-                                          IconButton(
-                                            icon: const Icon(Icons.add_circle_outline, size: 20),
-                                            tooltip: 'زیادکردن بۆ سەبەتە',
-                                            onPressed: () => _addProductToCart(prod),
-                                          ),
-                                        ],
+                                      return _buildLowStockProductCard(
+                                        theme: theme,
+                                        prod: prod,
+                                        isChecked: isChecked,
+                                        isWide: isWideLowStock,
+                                        onToggleCheck: () {
+                                          _updatePurchaseViewState(() {
+                                            if (isChecked) {
+                                              _checkedProductIds
+                                                  .remove(prod.id);
+                                            } else {
+                                              _checkedProductIds.add(prod.id);
+                                            }
+                                          });
+                                        },
+                                        onAddToCart: () {
+                                          _checkedProductIds.remove(prod.id);
+                                          _addProductToCart(prod);
+                                        },
                                       );
                                     },
                                   ),
