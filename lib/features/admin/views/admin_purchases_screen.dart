@@ -200,6 +200,7 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
 
   final Set<int> _checkedProductIds = {};
   String _lowStockFilter = 'all'; // 'all', 'checked', 'unchecked'
+  int? _lowStockSupplierFilterId; // null = هەموو, -1 = بێ دابینکەر, >0 = supplier id
   bool _isLowStockExpanded = false;
 
   bool _isDraftViewLowStockExpanded = false;
@@ -402,6 +403,7 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
       _isEditingPurchaseDraft = false;
       _activeDraftOrderId = null;
       _lastSavedDraftSignature = null;
+      _lowStockSupplierFilterId = null;
     });
     if (_isPurchaseDraftDialogOpen) {
       Navigator.of(context, rootNavigator: true).pop();
@@ -1857,6 +1859,7 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
     required ProductModel prod,
     required bool isChecked,
     required bool isWide,
+    String? supplierName,
     required VoidCallback onToggleCheck,
     required VoidCallback onAddToCart,
   }) {
@@ -1873,6 +1876,8 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
         prod.imagePath != null && prod.imagePath!.trim().isNotEmpty;
     final hasBarcode = prod.barcode.trim().isNotEmpty;
     final hasCost = prod.costPrice > 0;
+    final trimmedSupplierName = supplierName?.trim() ?? '';
+    final hasSupplierName = trimmedSupplierName.isNotEmpty;
 
     final cardBg = isChecked
         ? theme.colorScheme.primary.withValues(alpha: isDark ? 0.16 : 0.08)
@@ -1883,15 +1888,15 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
 
     return Material(
       color: cardBg,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(10),
       child: InkWell(
         onTap: onToggleCheck,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(10),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: cardBorder,
               width: isChecked ? 1.4 : 1.0,
@@ -1903,8 +1908,8 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
               // Compact animated checkbox (whole card toggles check too)
               AnimatedContainer(
                 duration: const Duration(milliseconds: 150),
-                width: 21,
-                height: 21,
+                width: 20,
+                height: 20,
                 decoration: BoxDecoration(
                   color: isChecked
                       ? theme.colorScheme.primary
@@ -1914,13 +1919,13 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                     color: isChecked
                         ? theme.colorScheme.primary
                         : theme.colorScheme.outline.withValues(alpha: 0.65),
-                    width: 1.6,
+                    width: 1.5,
                   ),
                 ),
                 child: isChecked
                     ? Icon(
                         Icons.check_rounded,
-                        size: 15,
+                        size: 14,
                         color: theme.colorScheme.onPrimary,
                       )
                     : null,
@@ -1935,18 +1940,18 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                   children: [
                     Container(
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(9),
                         border: Border.all(
                           color: statusColor.withValues(alpha: 0.45),
-                          width: 1.2,
+                          width: 1.0,
                         ),
                       ),
                       child: CustomerAvatar(
                         imageUrl: prod.imagePath,
-                        size: 52,
-                        borderRadius: 9,
+                        size: 42,
+                        borderRadius: 8,
                         placeholderIcon: Icons.inventory_2_outlined,
-                        iconSize: 22,
+                        iconSize: 19,
                         backgroundColor: statusColor.withValues(alpha: 0.1),
                         iconColor: statusColor,
                       ),
@@ -1956,7 +1961,7 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                         bottom: -2,
                         left: -2,
                         child: Container(
-                          padding: const EdgeInsets.all(2),
+                          padding: const EdgeInsets.all(1.5),
                           decoration: BoxDecoration(
                             color: theme.colorScheme.surface
                                 .withValues(alpha: 0.92),
@@ -1968,7 +1973,7 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                           ),
                           child: Icon(
                             Icons.zoom_in_rounded,
-                            size: 11,
+                            size: 10,
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
                         ),
@@ -1976,9 +1981,9 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                   ],
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
 
-              // Product name, stock status, min/shortage, cost & barcode
+              // Product name, stock status, min/shortage, cost, barcode & supplier
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1987,22 +1992,22 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                     Text(
                       prod.name,
                       style: AppTextStyles.bodyBold.copyWith(
-                        fontSize: 13.5,
-                        height: 1.2,
+                        fontSize: 12.5,
+                        height: 1.15,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 2),
                     Wrap(
                       spacing: 5,
-                      runSpacing: 3,
+                      runSpacing: 2,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2,
+                            horizontal: 6,
+                            vertical: 1.5,
                           ),
                           decoration: BoxDecoration(
                             color: statusColor.withValues(
@@ -2017,10 +2022,10 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                           child: Text(
                             'مەوجود: $stockText $unitStr',
                             style: AppTextStyles.caption.copyWith(
-                              fontSize: 10.5,
+                              fontSize: 10,
                               fontWeight: FontWeight.bold,
                               color: statusColor,
-                              height: 1.1,
+                              height: 1.05,
                             ),
                           ),
                         ),
@@ -2028,7 +2033,8 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                           Text(
                             'کەمترین: $minStockText',
                             style: AppTextStyles.caption.copyWith(
-                              fontSize: 10.5,
+                              fontSize: 10,
+                              height: 1.05,
                               color: theme.colorScheme.onSurfaceVariant,
                             ),
                           ),
@@ -2036,23 +2042,26 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                           Text(
                             '• کەمی: ${Formatters.cleanNumberString(shortage)}',
                             style: AppTextStyles.caption.copyWith(
-                              fontSize: 10.5,
+                              fontSize: 10,
+                              height: 1.05,
                               fontWeight: FontWeight.w600,
                               color: AppColors.danger,
                             ),
                           ),
                       ],
                     ),
-                    if (hasCost || hasBarcode) ...[
-                      const SizedBox(height: 3),
+                    if (hasCost || hasBarcode || hasSupplierName) ...[
+                      const SizedBox(height: 1.5),
                       Text(
                         [
                           if (hasCost)
                             'تێچوو: ${Formatters.currency(prod.costPrice)}',
                           if (hasBarcode) 'بارکۆد: ${prod.barcode}',
+                          if (hasSupplierName) trimmedSupplierName,
                         ].join('  •  '),
                         style: AppTextStyles.caption.copyWith(
-                          fontSize: 10.5,
+                          fontSize: 10,
+                          height: 1.1,
                           color: theme.colorScheme.onSurfaceVariant
                               .withValues(alpha: 0.85),
                         ),
@@ -2063,22 +2072,22 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
 
               // Prominent one-tap Add to Purchase Invoice button
               Material(
                 color: theme.colorScheme.primary,
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(9),
                 elevation: 0,
                 child: InkWell(
                   onTap: onAddToCart,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(9),
                   child: Tooltip(
                     message: 'زیادکردن بۆ پسوڵەی کڕین',
                     child: Padding(
                       padding: EdgeInsets.symmetric(
-                        horizontal: isWide ? 11 : 10,
-                        vertical: isWide ? 9 : 10,
+                        horizontal: isWide ? 10 : 8,
+                        vertical: 7,
                       ),
                       child: isWide
                           ? Row(
@@ -2086,23 +2095,23 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                               children: [
                                 Icon(
                                   Icons.add_shopping_cart_rounded,
-                                  size: 16,
+                                  size: 15,
                                   color: theme.colorScheme.onPrimary,
                                 ),
-                                const SizedBox(width: 5),
+                                const SizedBox(width: 4),
                                 Text(
                                   'زیادکردن',
                                   style: AppTextStyles.caption.copyWith(
                                     color: theme.colorScheme.onPrimary,
                                     fontWeight: FontWeight.bold,
-                                    fontSize: 11.5,
+                                    fontSize: 11,
                                   ),
                                 ),
                               ],
                             )
                           : Icon(
                               Icons.add_shopping_cart_rounded,
-                              size: 20,
+                              size: 18,
                               color: theme.colorScheme.onPrimary,
                             ),
                     ),
@@ -2189,6 +2198,7 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
             _poNotesController.clear();
             _poPaidAmountController.text = '0';
             _checkedProductIds.clear();
+            _lowStockSupplierFilterId = null;
             _userModifiedPaidAmount = false;
           } finally {
             _isLoadingDraftData = false;
@@ -2922,6 +2932,31 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
     );
   }
 
+  String? _resolveLowStockSupplierName(
+    ProductModel product,
+    Map<int, String> supplierNameById,
+  ) {
+    final id = product.supplierId;
+    if (id != null && id > 0) {
+      final fromList = supplierNameById[id]?.trim();
+      if (fromList != null &&
+          fromList.isNotEmpty &&
+          !_isAnonymousSupplierName(fromList)) {
+        return fromList;
+      }
+    }
+    final rawSupplier = product.supplier;
+    if (rawSupplier is Map) {
+      final name = rawSupplier['name']?.toString().trim();
+      if (name != null &&
+          name.isNotEmpty &&
+          !_isAnonymousSupplierName(name)) {
+        return name;
+      }
+    }
+    return null;
+  }
+
   Widget _buildPurchasesTab(
     BuildContext context, {
     bool isInsideDialog = false,
@@ -2998,21 +3033,77 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
           return p.totalStock <= 0;
         }).toList();
 
-        final activeCheckedCount = lowStockProducts.where((p) => _checkedProductIds.contains(p.id)).length;
-
-        List<ProductModel> filteredLowStock;
-        if (_lowStockFilter == 'checked') {
-          filteredLowStock = lowStockProducts.where((p) => _checkedProductIds.contains(p.id)).toList();
-        } else if (_lowStockFilter == 'unchecked') {
-          filteredLowStock = lowStockProducts.where((p) => !_checkedProductIds.contains(p.id)).toList();
-        } else {
-          filteredLowStock = lowStockProducts;
-        }
-
         final suppliers = suppliersAsync.asData?.value ?? [];
         final dropdownSuppliers = suppliers
             .where((s) => !_isAnonymousSupplierName(s.name))
             .toList();
+        final supplierNameById = <int, String>{
+          for (final s in suppliers) s.id: s.name,
+        };
+
+        final lowStockSupplierCounts = <int, int>{};
+        final lowStockSupplierNames = <int, String>{};
+        int noSupplierLowStockCount = 0;
+
+        for (final prod in lowStockProducts) {
+          final supplierName =
+              _resolveLowStockSupplierName(prod, supplierNameById);
+          final supplierId = prod.supplierId;
+          if (supplierId != null && supplierId > 0 && supplierName != null) {
+            lowStockSupplierCounts[supplierId] =
+                (lowStockSupplierCounts[supplierId] ?? 0) + 1;
+            lowStockSupplierNames[supplierId] = supplierName;
+          } else {
+            noSupplierLowStockCount++;
+          }
+        }
+
+        final lowStockSupplierEntries = lowStockSupplierNames.entries.toList()
+          ..sort((a, b) => a.value.compareTo(b.value));
+
+        final bool hasSelectedSupplierFilter =
+            _lowStockSupplierFilterId == null ||
+            (_lowStockSupplierFilterId == -1
+                ? noSupplierLowStockCount > 0
+                : lowStockSupplierCounts
+                    .containsKey(_lowStockSupplierFilterId));
+        final int? effectiveLowStockSupplierFilterId =
+            hasSelectedSupplierFilter ? _lowStockSupplierFilterId : null;
+
+        final supplierFilteredLowStock = effectiveLowStockSupplierFilterId ==
+                null
+            ? lowStockProducts
+            : lowStockProducts.where((p) {
+                final supplierName =
+                    _resolveLowStockSupplierName(p, supplierNameById);
+                final supplierId = p.supplierId;
+                final hasValidSupplier = supplierId != null &&
+                    supplierId > 0 &&
+                    supplierName != null;
+                if (effectiveLowStockSupplierFilterId == -1) {
+                  return !hasValidSupplier;
+                }
+                return hasValidSupplier &&
+                    supplierId == effectiveLowStockSupplierFilterId;
+              }).toList();
+
+        final activeCheckedCount = supplierFilteredLowStock
+            .where((p) => _checkedProductIds.contains(p.id))
+            .length;
+
+        List<ProductModel> filteredLowStock;
+        if (_lowStockFilter == 'checked') {
+          filteredLowStock = supplierFilteredLowStock
+              .where((p) => _checkedProductIds.contains(p.id))
+              .toList();
+        } else if (_lowStockFilter == 'unchecked') {
+          filteredLowStock = supplierFilteredLowStock
+              .where((p) => !_checkedProductIds.contains(p.id))
+              .toList();
+        } else {
+          filteredLowStock = supplierFilteredLowStock;
+        }
+
         final int? effectiveSelectedSupplierId =
             (_selectedSupplierId != null &&
                     dropdownSuppliers.any((s) => s.id == _selectedSupplierId))
@@ -3031,10 +3122,16 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
           builder: (context, constraints) {
             final availableHeight = constraints.maxHeight;
             final isWideLowStock = constraints.maxWidth >= 460;
-            final maxSafeLowStockList = max(72.0, availableHeight - 350.0);
-            final lowStockMaxHeight = min(
+            const double targetFiveItemsHeight = 304.0;
+            final double reservedOtherHeight =
+                _purchaseCart.isEmpty ? 416.0 : 452.0;
+            final double maxSafeLowStockList = max(
+              72.0,
+              availableHeight - reservedOtherHeight,
+            );
+            final double lowStockMaxHeight = min(
               maxSafeLowStockList,
-              max(110.0, min(290.0, availableHeight * 0.36)),
+              targetFiveItemsHeight,
             );
             final allVisibleChecked = filteredLowStock.isNotEmpty &&
                 filteredLowStock
@@ -3077,7 +3174,7 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                           child: Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: AppSpacing.sm,
-                              vertical: 8,
+                              vertical: 6,
                             ),
                             decoration: BoxDecoration(
                               color: AppColors.warning.withValues(alpha: 0.08),
@@ -3090,35 +3187,39 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                             child: Row(
                               children: [
                                 Container(
-                                  width: 28,
-                                  height: 28,
+                                  width: 26,
+                                  height: 26,
                                   decoration: BoxDecoration(
                                     color: AppColors.warning
                                         .withValues(alpha: 0.16),
-                                    borderRadius: BorderRadius.circular(8),
+                                    borderRadius: BorderRadius.circular(7),
                                   ),
                                   child: const Icon(
                                     Icons.warning_amber_rounded,
                                     color: AppColors.warning,
-                                    size: 18,
+                                    size: 17,
                                   ),
                                 ),
                                 const SizedBox(width: AppSpacing.xs),
                                 Expanded(
                                   child: Text(
-                                    'تێبینی: ${lowStockProducts.length} کاڵا گەیشتوونەتە کەمترین بڕی ستۆک و پێویستن بۆ کڕین',
+                                    effectiveLowStockSupplierFilterId != null
+                                        ? 'تێبینی: ${supplierFilteredLowStock.length} لە ${lowStockProducts.length} کاڵا گەیشتوونەتە کەمترین بڕی ستۆک'
+                                        : 'تێبینی: ${lowStockProducts.length} کاڵا گەیشتوونەتە کەمترین بڕی ستۆک و پێویستن بۆ کڕین',
                                     style: AppTextStyles.caption.copyWith(
                                       fontWeight: FontWeight.bold,
-                                      fontSize: 12,
+                                      fontSize: 11.5,
                                       color: theme.colorScheme.onSurface,
                                     ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
                                 Icon(
                                   _isLowStockExpanded
                                       ? Icons.keyboard_arrow_up_rounded
                                       : Icons.keyboard_arrow_down_rounded,
-                                  size: 22,
+                                  size: 20,
                                   color: theme.colorScheme.onSurfaceVariant,
                                 ),
                               ],
@@ -3130,7 +3231,7 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                           Padding(
                             padding: const EdgeInsets.fromLTRB(
                               AppSpacing.sm,
-                              6,
+                              5,
                               AppSpacing.sm,
                               4,
                             ),
@@ -3146,9 +3247,9 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                                             .withValues(alpha: 0.18)
                                         : theme.colorScheme.surface
                                             .withValues(alpha: 0.85),
-                                    borderRadius: BorderRadius.circular(10),
+                                    borderRadius: BorderRadius.circular(9),
                                     child: InkWell(
-                                      borderRadius: BorderRadius.circular(10),
+                                      borderRadius: BorderRadius.circular(9),
                                       onTap: filteredLowStock.isEmpty
                                           ? null
                                           : () {
@@ -3169,11 +3270,11 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                                               });
                                             },
                                       child: Container(
-                                        width: 34,
-                                        height: 34,
+                                        width: 30,
+                                        height: 30,
                                         decoration: BoxDecoration(
                                           borderRadius:
-                                              BorderRadius.circular(10),
+                                              BorderRadius.circular(9),
                                           border: Border.all(
                                             color: allVisibleChecked
                                                 ? theme.colorScheme.primary
@@ -3186,7 +3287,7 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                                           allVisibleChecked
                                               ? Icons.check_box_rounded
                                               : Icons.done_all_rounded,
-                                          size: 17,
+                                          size: 16,
                                           color: allVisibleChecked
                                               ? theme.colorScheme.primary
                                               : theme
@@ -3199,18 +3300,18 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                                 const SizedBox(width: 6),
                                 Expanded(
                                   child: Container(
-                                    height: 34,
+                                    height: 30,
                                     decoration: BoxDecoration(
                                       color: theme.colorScheme.surface
                                           .withValues(alpha: 0.85),
-                                      borderRadius: BorderRadius.circular(10),
+                                      borderRadius: BorderRadius.circular(9),
                                       border: Border.all(
                                         color: theme.colorScheme.outline
                                             .withValues(alpha: 0.35),
                                       ),
                                     ),
                                     child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(9),
+                                      borderRadius: BorderRadius.circular(8),
                                       child: Row(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.stretch,
@@ -3218,7 +3319,7 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                                           _buildLowStockBarSegment(
                                             theme: theme,
                                             label:
-                                                'هەموو (${lowStockProducts.length})',
+                                                'هەموو (${supplierFilteredLowStock.length})',
                                             selected: _lowStockFilter == 'all',
                                             onTap: () =>
                                                 _updatePurchaseViewState(
@@ -3252,7 +3353,7 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                                           _buildLowStockBarSegment(
                                             theme: theme,
                                             label:
-                                                'چێکنەکراو (${lowStockProducts.length - activeCheckedCount})',
+                                                'چێکنەکراو (${supplierFilteredLowStock.length - activeCheckedCount})',
                                             selected:
                                                 _lowStockFilter == 'unchecked',
                                             onTap: () =>
@@ -3273,7 +3374,7 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                                             onTap: activeCheckedCount > 0
                                                 ? () =>
                                                     _addCheckedProductsToCart(
-                                                      lowStockProducts,
+                                                      supplierFilteredLowStock,
                                                     )
                                                 : null,
                                             flex: 27,
@@ -3283,6 +3384,170 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                                     ),
                                   ),
                                 ),
+                              ],
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                              AppSpacing.sm,
+                              0,
+                              AppSpacing.sm,
+                              5,
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Container(
+                                    height: 30,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: theme.colorScheme.surface
+                                          .withValues(alpha: 0.85),
+                                      borderRadius: BorderRadius.circular(9),
+                                      border: Border.all(
+                                        color: effectiveLowStockSupplierFilterId !=
+                                                null
+                                            ? theme.colorScheme.primary
+                                                .withValues(alpha: 0.55)
+                                            : theme.colorScheme.outline
+                                                .withValues(alpha: 0.35),
+                                      ),
+                                    ),
+                                    child: DropdownButtonHideUnderline(
+                                      child: DropdownButton<int?>(
+                                        value:
+                                            effectiveLowStockSupplierFilterId,
+                                        isDense: true,
+                                        isExpanded: true,
+                                        icon: const Icon(
+                                          Icons.keyboard_arrow_down_rounded,
+                                          size: 18,
+                                        ),
+                                        style: AppTextStyles.caption.copyWith(
+                                          fontSize: 11.5,
+                                          color: theme.colorScheme.onSurface,
+                                        ),
+                                        items: [
+                                          DropdownMenuItem<int?>(
+                                            value: null,
+                                            child: Row(
+                                              children: [
+                                                Icon(
+                                                  Icons.people_alt_outlined,
+                                                  size: 15,
+                                                  color: theme.colorScheme
+                                                      .onSurfaceVariant,
+                                                ),
+                                                const SizedBox(width: 6),
+                                                Expanded(
+                                                  child: Text(
+                                                    'هەموو دابینکەرەکان (${lowStockProducts.length})',
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    maxLines: 1,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          ...lowStockSupplierEntries.map(
+                                            (entry) => DropdownMenuItem<int?>(
+                                              value: entry.key,
+                                              child: Row(
+                                                children: [
+                                                  Icon(
+                                                    Icons.business_outlined,
+                                                    size: 15,
+                                                    color: theme
+                                                        .colorScheme.primary,
+                                                  ),
+                                                  const SizedBox(width: 6),
+                                                  Expanded(
+                                                    child: Text(
+                                                      '${entry.value} (${lowStockSupplierCounts[entry.key] ?? 0})',
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      maxLines: 1,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                          if (noSupplierLowStockCount > 0)
+                                            DropdownMenuItem<int?>(
+                                              value: -1,
+                                              child: Row(
+                                                children: [
+                                                  Icon(
+                                                    Icons
+                                                        .person_off_outlined,
+                                                    size: 15,
+                                                    color: theme.colorScheme
+                                                        .onSurfaceVariant,
+                                                  ),
+                                                  const SizedBox(width: 6),
+                                                  Expanded(
+                                                    child: Text(
+                                                      'بێ دابینکەر ($noSupplierLowStockCount)',
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      maxLines: 1,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                        ],
+                                        onChanged: (value) {
+                                          _updatePurchaseViewState(() {
+                                            _lowStockSupplierFilterId = value;
+                                          });
+                                        },
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                if (effectiveLowStockSupplierFilterId !=
+                                    null) ...[
+                                  const SizedBox(width: 6),
+                                  Tooltip(
+                                    message: 'لابردنی فلتەری دابینکەر',
+                                    child: Material(
+                                      color: theme.colorScheme.surface
+                                          .withValues(alpha: 0.85),
+                                      borderRadius: BorderRadius.circular(9),
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(9),
+                                        onTap: () {
+                                          _updatePurchaseViewState(() {
+                                            _lowStockSupplierFilterId = null;
+                                          });
+                                        },
+                                        child: Container(
+                                          width: 30,
+                                          height: 30,
+                                          decoration: BoxDecoration(
+                                            borderRadius:
+                                                BorderRadius.circular(9),
+                                            border: Border.all(
+                                              color: theme.colorScheme.outline
+                                                  .withValues(alpha: 0.35),
+                                            ),
+                                          ),
+                                          child: Icon(
+                                            Icons.close_rounded,
+                                            size: 16,
+                                            color: theme
+                                                .colorScheme.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -3307,11 +3572,11 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                                       AppSpacing.sm,
                                       2,
                                       AppSpacing.sm,
-                                      8,
+                                      6,
                                     ),
                                     itemCount: filteredLowStock.length,
                                     separatorBuilder: (context, index) =>
-                                        const SizedBox(height: 6),
+                                        const SizedBox(height: 4),
                                     itemBuilder: (context, index) {
                                       final prod = filteredLowStock[index];
                                       final isChecked = _checkedProductIds
@@ -3322,6 +3587,11 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                                         prod: prod,
                                         isChecked: isChecked,
                                         isWide: isWideLowStock,
+                                        supplierName:
+                                            _resolveLowStockSupplierName(
+                                          prod,
+                                          supplierNameById,
+                                        ),
                                         onToggleCheck: () {
                                           _updatePurchaseViewState(() {
                                             if (isChecked) {
@@ -3410,6 +3680,7 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                               onChanged: (value) {
                                 setState(() {
                                   _selectedSupplierId = value;
+                                  _lowStockSupplierFilterId = null;
                                 });
                                 onSupplierSelectionChanged?.call();
                                 _notifyCartAndDialogChanged();
