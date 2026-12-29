@@ -50,6 +50,16 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
   // Tracks in-progress card count per category key (absent => fully loaded)
   final Map<int, int> _categoryLoadedCounts = {};
   final Map<int, Timer> _categoryLoadTimers = {};
+  // Memoized catalog grouping/sorting/stock snapshot so expand/collapse
+  // toggles don't re-sort, re-group, or re-scan warehouse stock for every item.
+  _CatalogViewData? _cachedCatalogData;
+  List<ProductModel>? _cachedProducts;
+  List<CategoryModel>? _cachedCategories;
+  String? _cachedSearchQuery;
+  int? _cachedTargetWarehouseId;
+  int? _cachedOrderId;
+  List<OrderItemModel>? _cachedOrderItems;
+  int _cachedOrderItemsLength = -1;
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
   final MenuController _orderMenuController = MenuController();
@@ -449,19 +459,37 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
     }
   }
 
+  int _resolveTargetWarehouseId({
+    required int? orderWarehouseId,
+    required int? myVanWarehouseId,
+    required int? userWarehouseId,
+    required List<WarehouseModel> warehouses,
+  }) {
+    final defaultWarehouseId =
+        warehouses.where((w) => w.canSell && w.isMain).firstOrNull?.id ??
+        warehouses.where((w) => w.canSell).firstOrNull?.id ??
+        1;
+
+    return orderWarehouseId ??
+        myVanWarehouseId ??
+        userWarehouseId ??
+        defaultWarehouseId;
+  }
+
   /// Resolves the warehouse ID for sales operations
   int _getTargetWarehouseId() {
     final currentUser = ref.read(authProvider).user;
     final myVanWarehouse = ref.read(myAssignedVanWarehouseProvider);
-    final warehouses = ref.read(warehouseListProvider).asData?.value ?? [];
-    final defaultWarehouseId = warehouses.where((w) => w.canSell && w.isMain).firstOrNull?.id ??
-        warehouses.where((w) => w.canSell).firstOrNull?.id ??
-        1;
+    final warehouses =
+        ref.read(warehouseListProvider).asData?.value ??
+        const <WarehouseModel>[];
 
-    return _selectedOrder?.warehouseId ??
-        myVanWarehouse?.id ??
-        currentUser?.warehouseId ??
-        defaultWarehouseId;
+    return _resolveTargetWarehouseId(
+      orderWarehouseId: _selectedOrder?.warehouseId,
+      myVanWarehouseId: myVanWarehouse?.id,
+      userWarehouseId: currentUser?.warehouseId,
+      warehouses: warehouses,
+    );
   }
 
   /// Calculates total available stock of product for current active order
@@ -482,14 +510,6 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
     }
 
     return warehouseStock + savedInThisOrder;
-  }
-
-  /// Calculates remaining stock after deducting currently selected quantity in this order
-  double _getProductRemainingStock(ProductModel product) {
-    final totalAvailable = _getProductAvailableStock(product);
-    final currentQty = _orderCart[product.id] ?? 0.0;
-    final remaining = totalAvailable - currentQty;
-    return remaining < 0 ? 0.0 : remaining;
   }
 
   /// Increment product quantity in active order
@@ -2072,9 +2092,17 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
       }
     });
     final myVanWarehouse = ref.watch(myAssignedVanWarehouseProvider);
-    ref.watch(warehouseListProvider);
+    final warehouses =
+        ref.watch(warehouseListProvider).asData?.value ??
+        const <WarehouseModel>[];
     final salesWarehouseId =
         authUser?.warehouseId ?? myVanWarehouse?.id;
+    final targetWarehouseId = _resolveTargetWarehouseId(
+      orderWarehouseId: _selectedOrder?.warehouseId,
+      myVanWarehouseId: myVanWarehouse?.id,
+      userWarehouseId: authUser?.warehouseId,
+      warehouses: warehouses,
+    );
 
     // Show available orders in the selector, excluding delivered or cancelled orders.
     final allOrders = ordersAsync.asData?.value ?? [];
@@ -2110,83 +2138,21 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
     }
 
     final availableOrders = orderMap.values.toList();
-    final allProducts = productsAsync.asData?.value ?? [];
-    final categories = categoriesAsync.asData?.value ?? [];
-    final categoryMap = {for (final c in categories) c.id: c.name};
-
-    final Map<int, List<ProductModel>> variantsByParent = {};
-    for (final p in allProducts) {
-      if (p.isActive && p.parentId != null) {
-        variantsByParent.putIfAbsent(p.parentId!, () => []).add(p);
-      }
-    }
-    for (final list in variantsByParent.values) {
-      list.sort((a, b) => a.id.compareTo(b.id));
-    }
-
-    // Active top-level products matching search query (including child variant match)
-    final displayableProducts = allProducts.where((p) {
-      if (!p.isActive || p.isVariant) return false;
-      final children = p.isParent
-          ? (variantsByParent[p.id] ?? const <ProductModel>[])
-          : const <ProductModel>[];
-      if (p.isParent && children.isEmpty) return false;
-
-      if (_searchQuery.isNotEmpty) {
-        bool matchesItem(ProductModel item) {
-          return item.name.toLowerCase().contains(_searchQuery) ||
-              (item.variantName != null &&
-                  item.variantName!.toLowerCase().contains(_searchQuery)) ||
-              item.barcode.toLowerCase().contains(_searchQuery) ||
-              (item.sku ?? '').toLowerCase().contains(_searchQuery);
-        }
-
-        return matchesItem(p) || children.any(matchesItem);
-      }
-      return true;
-    }).toList();
-
-    // Group available products by Category ID, and unavailable products into the bottom category
-    final Map<int?, List<ProductModel>> groupedByCat = {};
-    for (final p in displayableProducts) {
-      final bool isAvailable = _hasAvailableStock(p, variantsByParent);
-      final normalizedCatId = !isAvailable
-          ? _outOfStockCategoryId
-          : (p.categoryId != null &&
-                  p.categoryId! > 0 &&
-                  (categories.isEmpty || categoryMap.containsKey(p.categoryId)))
-              ? p.categoryId
-              : null;
-      groupedByCat.putIfAbsent(normalizedCatId, () => []).add(p);
-    }
-
-    // Sort items within each category alphabetically by Product Name (ناوی کاڵا)
-    for (final catId in groupedByCat.keys) {
-      groupedByCat[catId]!.sort(
-        (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
-      );
-    }
-
-    // Sort category groups by category name (uncategorized near bottom, out-of-stock always last)
-    final sortedCatKeys = groupedByCat.keys.toList()
-      ..sort((a, b) {
-        if (a == b) return 0;
-        if (a == _outOfStockCategoryId) return 1;
-        if (b == _outOfStockCategoryId) return -1;
-        if (a == null || a <= 0) return 1;
-        if (b == null || b <= 0) return -1;
-        final nameA = categoryMap[a] ?? '';
-        final nameB = categoryMap[b] ?? '';
-        return nameA.compareTo(nameB);
-      });
-
-    // Determine whether each category has at least one product available in stock
-    final Map<int, bool> categoryHasStockMap = {};
-    for (final catId in sortedCatKeys) {
-      final hasStock = catId != _outOfStockCategoryId &&
-          groupedByCat[catId]!.any((p) => _hasAvailableStock(p, variantsByParent));
-      categoryHasStockMap[_categoryKey(catId)] = hasStock;
-    }
+    final allProducts = productsAsync.asData?.value ?? const <ProductModel>[];
+    final categories =
+        categoriesAsync.asData?.value ?? const <CategoryModel>[];
+    final catalogData = _getCatalogViewData(
+      allProducts: allProducts,
+      categories: categories,
+      targetWarehouseId: targetWarehouseId,
+    );
+    final categoryMap = catalogData.categoryMap;
+    final variantsByParent = catalogData.variantsByParent;
+    final displayableProducts = catalogData.displayableProducts;
+    final groupedByCat = catalogData.groupedByCat;
+    final sortedCatKeys = catalogData.sortedCatKeys;
+    final categoryHasStockMap = catalogData.categoryHasStockMap;
+    final availableStockByProductId = catalogData.availableStockByProductId;
 
     return Directionality(
       textDirection: TextDirection.ltr,
@@ -2263,6 +2229,15 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
                             ? 3
                             : 4;
 
+                        final dpr = MediaQuery.devicePixelRatioOf(context);
+                        final cardWidth = ((constraints.maxWidth -
+                                    44 -
+                                    (crossAxisCount - 1) * 10) /
+                                crossAxisCount)
+                            .clamp(80.0, 600.0);
+                        final imageCacheWidth =
+                            (cardWidth * dpr).round().clamp(160, 800);
+
                         return ListView.builder(
                           padding: const EdgeInsets.only(top: 8, bottom: 24),
                           itemCount: sortedCatKeys.length,
@@ -2287,11 +2262,12 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
                                     ? (visibleCount / totalCount).clamp(0.0, 1.0)
                                     : 1.0;
 
-                            return Container(
-                              margin: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 8,
-                              ),
+                            return RepaintBoundary(
+                              child: Container(
+                                margin: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 8,
+                                ),
                               decoration: BoxDecoration(
                                 color: frameColor.withValues(
                                   alpha: (isDark ? 0.08 : 0.04) * categoryOpacity,
@@ -2477,40 +2453,22 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
                                     if (isExpanded)
                                       Padding(
                                         padding: const EdgeInsets.all(10),
-                                        child: GridView.builder(
-                                          shrinkWrap: true,
-                                          physics:
-                                              const NeverScrollableScrollPhysics(),
-                                          gridDelegate:
-                                              SliverGridDelegateWithFixedCrossAxisCount(
-                                            crossAxisCount: crossAxisCount,
-                                            childAspectRatio: 0.68,
-                                            crossAxisSpacing: 10,
-                                            mainAxisSpacing: 10,
-                                          ),
-                                          itemCount: visibleCount,
-                                          itemBuilder: (context, index) {
-                                            final product = productsInGroup[index];
-                                            final variants = product.isParent
-                                                ? (variantsByParent[product.id] ?? const <ProductModel>[])
-                                                : const <ProductModel>[];
-                                            final qtyInCart = product.isParent
-                                                ? variants.fold<double>(0, (sum, v) => sum + (_orderCart[v.id] ?? 0.0))
-                                                : (_orderCart[product.id] ?? 0.0);
-                                            return _buildProductCard(
-                                              context,
-                                              key: ValueKey(product.id),
-                                              product: product,
-                                              variants: variants,
-                                              quantity: qtyInCart,
-                                              user: authUser,
-                                              warehouseId: salesWarehouseId,
-                                            );
-                                          },
+                                        child: _buildCategoryProductGrid(
+                                          context,
+                                          productsInGroup: productsInGroup,
+                                          visibleCount: visibleCount,
+                                          crossAxisCount: crossAxisCount,
+                                          variantsByParent: variantsByParent,
+                                          authUser: authUser,
+                                          salesWarehouseId: salesWarehouseId,
+                                          availableStockByProductId:
+                                              availableStockByProductId,
+                                          imageCacheWidth: imageCacheWidth,
                                         ),
                                       ),
                                   ],
                                 ),
+                              ),
                               ),
                             );
                           },
@@ -3111,15 +3069,144 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
     return 'بێ جۆر';
   }
 
-  bool _hasAvailableStock(
-    ProductModel product,
-    Map<int, List<ProductModel>> variantsByParent,
-  ) {
-    if (product.isParent) {
-      final variants = variantsByParent[product.id] ?? const <ProductModel>[];
-      return variants.any((v) => _getProductAvailableStock(v) > 0);
+  _CatalogViewData _getCatalogViewData({
+    required List<ProductModel> allProducts,
+    required List<CategoryModel> categories,
+    required int targetWarehouseId,
+  }) {
+    final selectedOrder = _selectedOrder;
+    final selectedOrderId = selectedOrder?.id;
+    final selectedOrderItems = selectedOrder?.items;
+    final selectedOrderItemsLength = selectedOrderItems?.length ?? 0;
+
+    final cached = _cachedCatalogData;
+    if (cached != null &&
+        identical(_cachedProducts, allProducts) &&
+        identical(_cachedCategories, categories) &&
+        _cachedSearchQuery == _searchQuery &&
+        _cachedTargetWarehouseId == targetWarehouseId &&
+        _cachedOrderId == selectedOrderId &&
+        identical(_cachedOrderItems, selectedOrderItems) &&
+        _cachedOrderItemsLength == selectedOrderItemsLength) {
+      return cached;
     }
-    return _getProductAvailableStock(product) > 0;
+
+    final categoryMap = {for (final c in categories) c.id: c.name};
+
+    // Precompute saved quantities in the active order once (O(I) instead of O(P*I))
+    final Map<int, double> savedQtyByProductId = {};
+    if (selectedOrderItems != null) {
+      for (final item in selectedOrderItems) {
+        savedQtyByProductId.putIfAbsent(item.productId, () => item.quantity);
+      }
+    }
+
+    // Group active variants and compute available stock once per active product
+    final Map<int, List<ProductModel>> variantsByParent = {};
+    final Map<int, double> availableStockByProductId = {};
+    for (final p in allProducts) {
+      if (!p.isActive) continue;
+      availableStockByProductId[p.id] =
+          p.getStockForWarehouse(targetWarehouseId) +
+          (savedQtyByProductId[p.id] ?? 0.0);
+      if (p.parentId != null) {
+        variantsByParent.putIfAbsent(p.parentId!, () => []).add(p);
+      }
+    }
+    for (final list in variantsByParent.values) {
+      list.sort((a, b) => a.id.compareTo(b.id));
+    }
+
+    // Active top-level products matching search query (including child variant match)
+    final displayableProducts = allProducts.where((p) {
+      if (!p.isActive || p.isVariant) return false;
+      final children = p.isParent
+          ? (variantsByParent[p.id] ?? const <ProductModel>[])
+          : const <ProductModel>[];
+      if (p.isParent && children.isEmpty) return false;
+
+      if (_searchQuery.isNotEmpty) {
+        bool matchesItem(ProductModel item) {
+          return item.name.toLowerCase().contains(_searchQuery) ||
+              (item.variantName != null &&
+                  item.variantName!.toLowerCase().contains(_searchQuery)) ||
+              item.barcode.toLowerCase().contains(_searchQuery) ||
+              (item.sku ?? '').toLowerCase().contains(_searchQuery);
+        }
+
+        return matchesItem(p) || children.any(matchesItem);
+      }
+      return true;
+    }).toList();
+
+    bool hasAvailableStock(ProductModel product) {
+      if (product.isParent) {
+        final variants = variantsByParent[product.id] ?? const <ProductModel>[];
+        return variants.any((v) => (availableStockByProductId[v.id] ?? 0.0) > 0);
+      }
+      return (availableStockByProductId[product.id] ?? 0.0) > 0;
+    }
+
+    // Group available products by Category ID, and unavailable products into the bottom category
+    final Map<int?, List<ProductModel>> groupedByCat = {};
+    final Map<int, bool> categoryHasStockMap = {};
+    for (final p in displayableProducts) {
+      final bool isAvailable = hasAvailableStock(p);
+      final normalizedCatId = !isAvailable
+          ? _outOfStockCategoryId
+          : (p.categoryId != null &&
+                  p.categoryId! > 0 &&
+                  (categories.isEmpty || categoryMap.containsKey(p.categoryId)))
+              ? p.categoryId
+              : null;
+      groupedByCat.putIfAbsent(normalizedCatId, () => []).add(p);
+      final int catKey = _categoryKey(normalizedCatId);
+      if (normalizedCatId != _outOfStockCategoryId && isAvailable) {
+        categoryHasStockMap[catKey] = true;
+      } else {
+        categoryHasStockMap.putIfAbsent(catKey, () => false);
+      }
+    }
+
+    // Sort items within each category alphabetically by Product Name (ناوی کاڵا)
+    for (final catId in groupedByCat.keys) {
+      groupedByCat[catId]!.sort(
+        (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+      );
+    }
+
+    // Sort category groups by category name (uncategorized near bottom, out-of-stock always last)
+    final sortedCatKeys = groupedByCat.keys.toList()
+      ..sort((a, b) {
+        if (a == b) return 0;
+        if (a == _outOfStockCategoryId) return 1;
+        if (b == _outOfStockCategoryId) return -1;
+        if (a == null || a <= 0) return 1;
+        if (b == null || b <= 0) return -1;
+        final nameA = categoryMap[a] ?? '';
+        final nameB = categoryMap[b] ?? '';
+        return nameA.compareTo(nameB);
+      });
+
+    final result = _CatalogViewData(
+      categoryMap: categoryMap,
+      variantsByParent: variantsByParent,
+      displayableProducts: displayableProducts,
+      groupedByCat: groupedByCat,
+      sortedCatKeys: sortedCatKeys,
+      categoryHasStockMap: categoryHasStockMap,
+      availableStockByProductId: availableStockByProductId,
+    );
+
+    _cachedCatalogData = result;
+    _cachedProducts = allProducts;
+    _cachedCategories = categories;
+    _cachedSearchQuery = _searchQuery;
+    _cachedTargetWarehouseId = targetWarehouseId;
+    _cachedOrderId = selectedOrderId;
+    _cachedOrderItems = selectedOrderItems;
+    _cachedOrderItemsLength = selectedOrderItemsLength;
+    return result;
   }
 
   bool _isCategoryExpanded(
@@ -3514,6 +3601,75 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
     );
   }
 
+  Widget _buildCategoryProductGrid(
+    BuildContext context, {
+    required List<ProductModel> productsInGroup,
+    required int visibleCount,
+    required int crossAxisCount,
+    required Map<int, List<ProductModel>> variantsByParent,
+    required dynamic authUser,
+    required int? salesWarehouseId,
+    required Map<int, double> availableStockByProductId,
+    required int imageCacheWidth,
+  }) {
+    final int rowCount = (visibleCount + crossAxisCount - 1) ~/ crossAxisCount;
+    final List<Widget> rows = [];
+
+    for (int rowIndex = 0; rowIndex < rowCount; rowIndex++) {
+      if (rowIndex > 0) {
+        rows.add(const SizedBox(height: 10));
+      }
+      final List<Widget> rowChildren = [];
+      for (int colIndex = 0; colIndex < crossAxisCount; colIndex++) {
+        if (colIndex > 0) {
+          rowChildren.add(const SizedBox(width: 10));
+        }
+        final int itemIndex = rowIndex * crossAxisCount + colIndex;
+        if (itemIndex >= visibleCount) {
+          rowChildren.add(const Expanded(child: SizedBox.shrink()));
+          continue;
+        }
+        final product = productsInGroup[itemIndex];
+        final variants = product.isParent
+            ? (variantsByParent[product.id] ?? const <ProductModel>[])
+            : const <ProductModel>[];
+        final qtyInCart = product.isParent
+            ? variants.fold<double>(
+                0.0,
+                (sum, v) => sum + (_orderCart[v.id] ?? 0.0),
+              )
+            : (_orderCart[product.id] ?? 0.0);
+
+        rowChildren.add(
+          Expanded(
+            child: AspectRatio(
+              aspectRatio: 0.68,
+              child: _buildProductCard(
+                context,
+                key: ValueKey(product.id),
+                product: product,
+                variants: variants,
+                quantity: qtyInCart,
+                user: authUser,
+                warehouseId: salesWarehouseId,
+                availableStockByProductId: availableStockByProductId,
+                imageCacheWidth: imageCacheWidth,
+              ),
+            ),
+          ),
+        );
+      }
+      rows.add(
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: rowChildren,
+        ),
+      );
+    }
+
+    return Column(children: rows);
+  }
+
   /// Product Card matching image 8.png
   Widget _buildProductCard(
     BuildContext context, {
@@ -3523,6 +3679,8 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
     required double quantity,
     required dynamic user,
     required int? warehouseId,
+    required Map<int, double> availableStockByProductId,
+    required int imageCacheWidth,
   }) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
@@ -3539,13 +3697,21 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
       unitPrice = minVariantPrice;
     }
 
-    // Stock calculation
+    // Stock calculation using precomputed per-product stock snapshot
     final double totalAvailable = isParentCard
-        ? variants.fold<double>(0.0, (s, v) => s + _getProductAvailableStock(v))
-        : _getProductAvailableStock(product);
+        ? variants.fold<double>(
+            0.0,
+            (s, v) => s + (availableStockByProductId[v.id] ?? 0.0),
+          )
+        : (availableStockByProductId[product.id] ?? 0.0);
     final double remainingStock = isParentCard
-        ? variants.fold<double>(0.0, (s, v) => s + _getProductRemainingStock(v))
-        : _getProductRemainingStock(product);
+        ? variants.fold<double>(0.0, (s, v) {
+            final rem =
+                (availableStockByProductId[v.id] ?? 0.0) -
+                (_orderCart[v.id] ?? 0.0);
+            return s + (rem < 0 ? 0.0 : rem);
+          })
+        : ((totalAvailable - quantity) < 0 ? 0.0 : (totalAvailable - quantity));
     final bool isOutOfStock = totalAvailable <= 0;
     final bool isLimitReached = remainingStock <= 0;
     final bool canIncrement = remainingStock > 0;
@@ -3566,9 +3732,10 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
         ? 2.5
         : (quantity > 0 ? 1.5 : 1.0);
 
-    return Container(
+    return RepaintBoundary(
       key: key,
-      decoration: BoxDecoration(
+      child: Container(
+        decoration: BoxDecoration(
         color: isDark ? const Color(0xFF242C38) : Colors.white,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
@@ -3623,6 +3790,8 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
                               child: Image.network(
                                 product.imagePath!,
                                 fit: BoxFit.cover,
+                                cacheWidth: imageCacheWidth,
+                                gaplessPlayback: true,
                                 errorBuilder: (context, error, stackTrace) =>
                                     _buildPlaceholderImage(),
                               ),
@@ -3935,6 +4104,7 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
             ),
         ],
       ),
+      ),
     );
   }
 
@@ -4053,4 +4223,24 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
       ),
     );
   }
+}
+
+class _CatalogViewData {
+  final Map<int, String> categoryMap;
+  final Map<int, List<ProductModel>> variantsByParent;
+  final List<ProductModel> displayableProducts;
+  final Map<int?, List<ProductModel>> groupedByCat;
+  final List<int?> sortedCatKeys;
+  final Map<int, bool> categoryHasStockMap;
+  final Map<int, double> availableStockByProductId;
+
+  const _CatalogViewData({
+    required this.categoryMap,
+    required this.variantsByParent,
+    required this.displayableProducts,
+    required this.groupedByCat,
+    required this.sortedCatKeys,
+    required this.categoryHasStockMap,
+    required this.availableStockByProductId,
+  });
 }
