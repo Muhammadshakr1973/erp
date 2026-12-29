@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:pos_app/core/utils/formatters.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -3980,10 +3981,10 @@ class _CreateOrderScreenState extends ConsumerState<CreateOrderScreen> {
                             product.name,
                           );
                         },
-                        child: Image.network(
-                          product.imagePath!,
+                        child: CachedNetworkImage(
+                          imageUrl: product.imagePath!,
                           fit: BoxFit.cover,
-                          errorBuilder: (context, error, stackTrace) => Icon(
+                          errorWidget: (context, url, error) => Icon(
                             Icons.inventory_2_outlined,
                             color: isOut
                                 ? dangerAccent
@@ -4482,10 +4483,10 @@ class _CreateOrderScreenState extends ConsumerState<CreateOrderScreen> {
                       color: Colors.black,
                     ),
                     clipBehavior: Clip.antiAlias,
-                    child: Image.network(
-                      imageUrl,
+                    child: CachedNetworkImage(
+                      imageUrl: imageUrl,
                       fit: BoxFit.contain,
-                      errorBuilder: (context, error, stackTrace) {
+                      errorWidget: (context, url, error) {
                         return Container(
                           padding: const EdgeInsets.all(32),
                           color: Theme.of(context).colorScheme.surface,

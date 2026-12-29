@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 /// Gardi Company official brand logo widget
@@ -25,12 +26,12 @@ class GardiLogo extends StatelessWidget {
       width: width,
       fit: fit,
       errorBuilder: (context, error, stackTrace) {
-        return Image.network(
-          fallbackLogoUrl,
+        return CachedNetworkImage(
+          imageUrl: fallbackLogoUrl,
           height: height,
           width: width,
           fit: fit,
-          errorBuilder: (context, networkError, networkStackTrace) {
+          errorWidget: (context, url, networkError) {
             return SizedBox(
               height: height,
               width: width,

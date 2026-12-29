@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:pos_app/core/utils/formatters.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -849,12 +850,12 @@ class _AdminProductsScreenState extends ConsumerState<AdminProductsScreen> {
                                         ? ClipRRect(
                                             borderRadius:
                                                 BorderRadius.circular(12),
-                                            child: Image.network(
-                                              product.imagePath!,
+                                            child: CachedNetworkImage(
+                                              imageUrl: product.imagePath!,
                                               fit: BoxFit.cover,
-                                              errorBuilder: (context, error,
-                                                      stackTrace) =>
-                                                  Icon(
+                                              errorWidget:
+                                                  (context, url, error) =>
+                                                      Icon(
                                                 Icons.inventory_2_outlined,
                                                 color: theme
                                                     .colorScheme.primary,

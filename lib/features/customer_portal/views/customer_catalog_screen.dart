@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -249,12 +250,12 @@ class _CustomerCatalogScreenState extends ConsumerState<CustomerCatalogScreen> {
                       panEnabled: true,
                       minScale: 0.5,
                       maxScale: 4.0,
-                      child: Image.network(
-                        imagePath,
+                      child: CachedNetworkImage(
+                        imageUrl: imagePath,
                         fit: BoxFit.contain,
                         width: double.infinity,
                         height: double.infinity,
-                        errorBuilder: (_, _, _) => const Column(
+                        errorWidget: (_, _, _) => const Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             Icon(
@@ -945,10 +946,11 @@ class _CustomerCatalogScreenState extends ConsumerState<CustomerCatalogScreen> {
                             behavior: HitTestBehavior.opaque,
                             onTap: () =>
                                 _showProductImageFullScreen(context, product),
-                            child: Image.network(
-                              product.imagePath!,
+                            child: CachedNetworkImage(
+                              imageUrl: product.imagePath!,
                               fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) =>
+                              placeholder: (_, _) => _buildPlaceholderImage(),
+                              errorWidget: (_, _, _) =>
                                   _buildPlaceholderImage(),
                             ),
                           ),

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:pos_app/core/utils/formatters.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1391,25 +1392,22 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                           ),
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(16),
-                            child: Image.network(
-                              initialImageUrl,
+                            child: CachedNetworkImage(
+                              imageUrl: initialImageUrl,
                               fit: BoxFit.contain,
-                              loadingBuilder: (context, child, loadingProgress) {
-                                if (loadingProgress == null) return child;
+                              progressIndicatorBuilder:
+                                  (context, url, downloadProgress) {
                                 return Center(
                                   child: CircularProgressIndicator(
-                                    value: loadingProgress.expectedTotalBytes != null
-                                        ? loadingProgress.cumulativeBytesLoaded /
-                                            loadingProgress.expectedTotalBytes!
-                                        : null,
+                                    value: downloadProgress.progress,
                                   ),
                                 );
                               },
-                              errorBuilder: (context, error, stackTrace) {
-                                return Image.network(
-                                  fallbackImageUrl,
+                              errorWidget: (context, url, error) {
+                                return CachedNetworkImage(
+                                  imageUrl: fallbackImageUrl,
                                   fit: BoxFit.contain,
-                                  errorBuilder: (context, error, stackTrace) {
+                                  errorWidget: (context, url, error) {
                                     return const Center(
                                       child: Icon(
                                         Icons.image_not_supported_outlined,
@@ -1800,19 +1798,19 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                                 minScale: 0.8,
                                 maxScale: 3.5,
                                 child: Center(
-                                  child: Image.network(
-                                    targetUrl,
+                                  child: CachedNetworkImage(
+                                    imageUrl: targetUrl,
                                     fit: BoxFit.contain,
-                                    loadingBuilder:
-                                        (context, child, loadingProgress) {
-                                      if (loadingProgress == null) return child;
-                                      return const Padding(
-                                        padding: EdgeInsets.all(32),
-                                        child: CircularProgressIndicator(),
+                                    progressIndicatorBuilder:
+                                        (context, url, downloadProgress) {
+                                      return Padding(
+                                        padding: const EdgeInsets.all(32),
+                                        child: CircularProgressIndicator(
+                                          value: downloadProgress.progress,
+                                        ),
                                       );
                                     },
-                                    errorBuilder:
-                                        (context, error, stackTrace) {
+                                    errorWidget: (context, url, error) {
                                       if (!useProxy) {
                                         WidgetsBinding.instance
                                             .addPostFrameCallback((_) {

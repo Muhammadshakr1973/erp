@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -3787,12 +3788,15 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
                                 context,
                                 product,
                               ),
-                              child: Image.network(
-                                product.imagePath!,
+                              child: CachedNetworkImage(
+                                imageUrl: product.imagePath!,
                                 fit: BoxFit.cover,
-                                cacheWidth: imageCacheWidth,
-                                gaplessPlayback: true,
-                                errorBuilder: (context, error, stackTrace) =>
+                                memCacheWidth: imageCacheWidth,
+                                useOldImageOnUrlChange: true,
+                                fadeInDuration: const Duration(milliseconds: 120),
+                                placeholder: (context, url) =>
+                                    _buildPlaceholderImage(),
+                                errorWidget: (context, url, error) =>
                                     _buildPlaceholderImage(),
                               ),
                             ),
@@ -4133,24 +4137,21 @@ class _SalesCatalogScreenState extends ConsumerState<SalesCatalogScreen> {
                       panEnabled: true,
                       minScale: 0.5,
                       maxScale: 4.0,
-                      child: Image.network(
-                        imagePath,
+                      child: CachedNetworkImage(
+                        imageUrl: imagePath,
                         fit: BoxFit.contain,
                         width: double.infinity,
                         height: double.infinity,
-                        loadingBuilder: (context, child, loadingProgress) {
-                          if (loadingProgress == null) return child;
+                        progressIndicatorBuilder:
+                            (context, url, downloadProgress) {
                           return Center(
                             child: CircularProgressIndicator(
-                              value: loadingProgress.expectedTotalBytes != null
-                                  ? loadingProgress.cumulativeBytesLoaded /
-                                      loadingProgress.expectedTotalBytes!
-                                  : null,
+                              value: downloadProgress.progress,
                               color: Colors.white,
                             ),
                           );
                         },
-                        errorBuilder: (context, error, stackTrace) {
+                        errorWidget: (context, url, error) {
                           return const Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [

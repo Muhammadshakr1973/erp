@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -250,10 +251,10 @@ class _VariantSelectorDialogState extends ConsumerState<VariantSelectorDialog> {
                     clipBehavior: Clip.antiAlias,
                     child: (widget.parentProduct.imagePath != null &&
                             widget.parentProduct.imagePath!.isNotEmpty)
-                        ? Image.network(
-                            widget.parentProduct.imagePath!,
+                        ? CachedNetworkImage(
+                            imageUrl: widget.parentProduct.imagePath!,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => Icon(
+                            errorWidget: (_, _, _) => Icon(
                               Icons.style_outlined,
                               color: theme.colorScheme.primary,
                             ),

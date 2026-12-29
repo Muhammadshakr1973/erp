@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -421,10 +422,10 @@ class CustomerInvoiceScreen extends ConsumerWidget {
                                     child:
                                         (imagePath != null &&
                                             imagePath.trim().isNotEmpty)
-                                        ? Image.network(
-                                            imagePath,
+                                        ? CachedNetworkImage(
+                                            imageUrl: imagePath,
                                             fit: BoxFit.cover,
-                                            errorBuilder: (_, _, _) => Icon(
+                                            errorWidget: (_, _, _) => Icon(
                                               Icons.inventory_2_outlined,
                                               color: Colors.grey.shade400,
                                             ),

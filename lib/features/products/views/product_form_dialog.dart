@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'dart:ui';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1095,11 +1096,11 @@ class _ProductFormDialogState extends ConsumerState<ProductFormDialog> {
                                 ),
                                 child: ClipRRect(
                                   borderRadius: BorderRadius.circular(12),
-                                  child: Image.network(
-                                    _imageUrlController.text,
+                                  child: CachedNetworkImage(
+                                    imageUrl: _imageUrlController.text,
                                     fit: BoxFit.cover,
-                                    errorBuilder:
-                                        (context, error, stackTrace) =>
+                                    errorWidget:
+                                        (context, url, error) =>
                                             const Icon(
                                               Icons.image_not_supported,
                                               color: Colors.grey,

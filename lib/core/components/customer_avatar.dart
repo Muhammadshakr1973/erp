@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../utils/formatters.dart';
 
@@ -84,12 +85,13 @@ class _CustomerAvatarState extends State<CustomerAvatar> {
         width: widget.size,
         height: widget.size,
         color: bg,
-        child: Image.network(
-          targetUrl,
+        child: CachedNetworkImage(
+          imageUrl: targetUrl,
           width: widget.size,
           height: widget.size,
           fit: BoxFit.cover,
-          errorBuilder: (context, error, stackTrace) {
+          placeholder: (context, url) => buildPlaceholder(),
+          errorWidget: (context, url, error) {
             if (!_useProxy) {
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 if (mounted) {

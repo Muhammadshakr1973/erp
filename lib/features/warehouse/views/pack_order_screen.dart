@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -820,24 +821,21 @@ class _PackOrderScreenState extends ConsumerState<PackOrderScreen> {
                             panEnabled: true,
                             minScale: 0.5,
                             maxScale: 4.0,
-                            child: Image.network(
-                              resolvedUrl,
+                            child: CachedNetworkImage(
+                              imageUrl: resolvedUrl,
                               fit: BoxFit.contain,
                               width: double.infinity,
                               height: double.infinity,
-                              loadingBuilder: (context, child, loadingProgress) {
-                                if (loadingProgress == null) return child;
+                              progressIndicatorBuilder:
+                                  (context, url, downloadProgress) {
                                 return Center(
                                   child: CircularProgressIndicator(
-                                    value: loadingProgress.expectedTotalBytes != null
-                                        ? loadingProgress.cumulativeBytesLoaded /
-                                            loadingProgress.expectedTotalBytes!
-                                        : null,
+                                    value: downloadProgress.progress,
                                     color: Colors.white,
                                   ),
                                 );
                               },
-                              errorBuilder: (context, error, stackTrace) {
+                              errorWidget: (context, url, error) {
                                 return Column(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
