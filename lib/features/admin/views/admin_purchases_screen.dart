@@ -1315,6 +1315,13 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
             .firstOrNull ??
         item.product;
 
+    final String initialName = currentProduct.isVariant
+        ? ((currentProduct.variantName != null &&
+                currentProduct.variantName!.trim().isNotEmpty)
+            ? currentProduct.variantName!.trim()
+            : currentProduct.displayVariantLabel)
+        : currentProduct.name;
+    final nameController = TextEditingController(text: initialName);
     final qtyController = TextEditingController(
       text: item.quantity % 1 == 0
           ? item.quantity.toInt().toString()
@@ -1660,10 +1667,11 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Text(
-                              currentProduct.name,
-                              style: AppTextStyles.h2.copyWith(fontSize: 20),
-                              textAlign: TextAlign.center,
+                            AppTextField(
+                              controller: nameController,
+                              labelText: currentProduct.isVariant
+                                  ? 'ناوی جۆر / ڕەنگ'
+                                  : 'ناوی کاڵا',
                             ),
                             if (currentProduct.barcode.isNotEmpty) ...[
                               const SizedBox(height: AppSpacing.xs),
@@ -1750,6 +1758,19 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                                   return;
                                 }
 
+                                final safeName = nameController.text.trim();
+                                if (safeName.isEmpty) {
+                                  AppSnackbar.show(
+                                    ctx,
+                                    message: currentProduct.isVariant
+                                        ? 'تکایە ناوی جۆر / ڕەنگ بنووسە'
+                                        : 'تکایە ناوی کاڵا بنووسە',
+                                    type: SnackbarType.error,
+                                  );
+                                  return;
+                                }
+
+                                final nameChanged = safeName != initialName;
                                 final costChanged =
                                     (safeCost - currentProduct.costPrice).abs() >
                                         0.0001;
@@ -1768,15 +1789,18 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                                     n3Changed;
                                 final categoryChanged =
                                     selectedCategoryId != initialCategoryId;
-                                final productChanged =
-                                    pricesChanged || categoryChanged;
+                                final productChanged = nameChanged ||
+                                    pricesChanged ||
+                                    categoryChanged;
 
                                 ProductModel updatedProduct = currentProduct;
                                 if (productChanged) {
                                   setDialogState(() => isSaving = true);
                                   try {
                                     final payload = <String, dynamic>{
-                                      'name': currentProduct.name,
+                                      'name': currentProduct.isVariant
+                                          ? currentProduct.name
+                                          : safeName,
                                       if (currentProduct.sku != null &&
                                           currentProduct.sku!.trim().isNotEmpty)
                                         'sku': currentProduct.sku!.trim(),
@@ -1799,8 +1823,7 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                                       'is_active': currentProduct.isActive,
                                       'is_parent': currentProduct.isParent,
                                       if (currentProduct.isVariant) ...{
-                                        'variant_name':
-                                            currentProduct.variantName,
+                                        'variant_name': safeName,
                                         'use_parent_price': pricesChanged
                                             ? false
                                             : currentProduct.useParentPrice,
@@ -1895,6 +1918,7 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
       },
     ).whenComplete(() {
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        nameController.dispose();
         qtyController.dispose();
         costController.dispose();
         priceN1Controller.dispose();
