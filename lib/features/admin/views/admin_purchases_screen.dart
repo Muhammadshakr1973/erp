@@ -26,6 +26,7 @@ import '../../products/models/supplier_model.dart';
 import '../../products/models/product_model.dart';
 import '../../products/providers/suppliers_provider.dart';
 import '../../products/providers/products_provider.dart';
+import '../../products/providers/categories_provider.dart';
 import '../../shared/providers/warehouse_provider.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../shared/models/receipt_data.dart';
@@ -1308,14 +1309,38 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
   }
 
   void _showItemConfigDialog(PurchaseCartItem item) {
+    final latestProducts = ref.read(productsListProvider).valueOrNull ?? [];
+    final currentProduct = latestProducts
+            .where((p) => p.id == item.product.id)
+            .firstOrNull ??
+        item.product;
+
     final qtyController = TextEditingController(
       text: item.quantity % 1 == 0
           ? item.quantity.toInt().toString()
           : item.quantity.toString(),
     );
     final costController = TextEditingController(
-      text: item.unitCost.round().toString(),
+      text: Formatters.cleanNumberString(item.unitCost),
     );
+    final priceN1Controller = TextEditingController(
+      text: Formatters.cleanNumberString(currentProduct.priceN1),
+    );
+    final priceN2Controller = TextEditingController(
+      text: Formatters.cleanNumberString(currentProduct.priceN2),
+    );
+    final priceN3Controller = TextEditingController(
+      text: Formatters.cleanNumberString(currentProduct.priceN3),
+    );
+
+    final int? parsedCatId = currentProduct.categoryId ??
+        (currentProduct.category is Map
+            ? Formatters.parseInt(currentProduct.category['id'])
+            : null);
+    final int? initialCategoryId =
+        (parsedCatId != null && parsedCatId > 0) ? parsedCatId : null;
+    int? selectedCategoryId = initialCategoryId;
+    bool isSaving = false;
 
     const String fallbackImageUrl =
         'https://thumbs.dreamstime.com/b/image-not-available-icon-vector-set-white-background-eps-330821927.jpg';
@@ -1327,11 +1352,51 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
         return StatefulBuilder(
           builder: (context, setDialogState) {
             final theme = Theme.of(context);
-            final rawImagePath = item.product.imagePath;
+            final rawImagePath = currentProduct.imagePath;
             final hasProductImage =
                 rawImagePath != null && rawImagePath.trim().isNotEmpty;
             final initialImageUrl =
                 hasProductImage ? rawImagePath.trim() : fallbackImageUrl;
+            final fieldRadius = BorderRadius.circular(24);
+
+            InputDecoration compactPriceDecoration(String label) =>
+                InputDecoration(
+                  labelText: label,
+                  labelStyle: AppTextStyles.bodyMedium.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontSize: 12,
+                  ),
+                  floatingLabelStyle: AppTextStyles.bodyMedium.copyWith(
+                    color: theme.colorScheme.primary,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 14,
+                  ),
+                  filled: true,
+                  fillColor: theme.colorScheme.surface,
+                  border: OutlineInputBorder(
+                    borderRadius: fieldRadius,
+                    borderSide:
+                        BorderSide(color: theme.colorScheme.outline, width: 1),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: fieldRadius,
+                    borderSide: BorderSide(
+                      color: theme.colorScheme.outline.withValues(alpha: 0.6),
+                      width: 1,
+                    ),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: fieldRadius,
+                    borderSide: BorderSide(
+                      color: theme.colorScheme.primary,
+                      width: 1.5,
+                    ),
+                  ),
+                );
 
             return Dialog.fullscreen(
               child: Scaffold(
@@ -1343,12 +1408,12 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                   leading: IconButton(
                     icon: const Icon(Icons.close),
                     tooltip: 'داخستن',
-                    onPressed: () => Navigator.pop(ctx),
+                    onPressed: isSaving ? null : () => Navigator.pop(ctx),
                   ),
                   title: Directionality(
                     textDirection: TextDirection.rtl,
                     child: Text(
-                      'دەستکاری کڕینی ${item.product.name}',
+                      'دەستکاری کڕینی ${currentProduct.name}',
                       style: AppTextStyles.h3,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -1363,6 +1428,7 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                           onRefresh: () async {
                             ref.invalidate(suppliersListProvider);
                             ref.invalidate(warehouseListProvider);
+                            ref.invalidate(categoriesListProvider);
                             await ref
                                 .read(productsListProvider.notifier)
                                 .refreshProductsSilently();
@@ -1375,21 +1441,24 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                 body: SafeArea(
                   child: LayoutBuilder(
                     builder: (context, constraints) {
-                      final isLandscape = constraints.maxWidth > constraints.maxHeight &&
-                          constraints.maxWidth > 600;
+                      final isLandscape =
+                          constraints.maxWidth > constraints.maxHeight &&
+                              constraints.maxWidth > 600;
 
                       Widget buildImageWidget() {
                         return Container(
                           width: double.infinity,
                           height: isLandscape
                               ? constraints.maxHeight * 0.75
-                              : (constraints.maxHeight * 0.4).clamp(220.0, 360.0),
+                              : (constraints.maxHeight * 0.34)
+                                  .clamp(180.0, 320.0),
                           decoration: BoxDecoration(
                             color: theme.colorScheme.surfaceContainerHighest
                                 .withValues(alpha: 0.3),
                             borderRadius: BorderRadius.circular(16),
                             border: Border.all(
-                              color: theme.colorScheme.outline.withValues(alpha: 0.2),
+                              color: theme.colorScheme.outline
+                                  .withValues(alpha: 0.2),
                             ),
                           ),
                           child: ClipRRect(
@@ -1425,19 +1494,181 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                         );
                       }
 
-                      Widget buildFormFields() {
+                      Widget buildPriceFields(double availableWidth) {
+                        final n1Field = AppTextField(
+                          controller: priceN1Controller,
+                          labelText: 'نرخی ١ (N1)',
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          customDecoration:
+                              compactPriceDecoration('نرخی ١ (N1)'),
+                        );
+                        final n2Field = AppTextField(
+                          controller: priceN2Controller,
+                          labelText: 'نرخی ٢ (N2)',
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          customDecoration:
+                              compactPriceDecoration('نرخی ٢ (N2)'),
+                        );
+                        final n3Field = AppTextField(
+                          controller: priceN3Controller,
+                          labelText: 'نرخی ٣ (N3)',
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          customDecoration:
+                              compactPriceDecoration('نرخی ٣ (N3)'),
+                        );
+
+                        if (availableWidth < 340) {
+                          return Column(
+                            children: [
+                              n1Field,
+                              const SizedBox(height: AppSpacing.md),
+                              n2Field,
+                              const SizedBox(height: AppSpacing.md),
+                              n3Field,
+                            ],
+                          );
+                        }
+
+                        return Row(
+                          children: [
+                            Expanded(child: n1Field),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(child: n2Field),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(child: n3Field),
+                          ],
+                        );
+                      }
+
+                      Widget buildCategoryField() {
+                        return Consumer(
+                          builder: (context, ref, _) {
+                            final categoriesAsync =
+                                ref.watch(categoriesListProvider);
+                            return categoriesAsync.when(
+                              data: (categories) {
+                                final int? validCategoryId =
+                                    (selectedCategoryId != null &&
+                                            categories.any((c) =>
+                                                c.id == selectedCategoryId))
+                                        ? selectedCategoryId
+                                        : null;
+                                return DropdownButtonFormField<int?>(
+                                  key: ValueKey(
+                                    'purchase_item_cat_${validCategoryId}_${categories.length}',
+                                  ),
+                                  initialValue: validCategoryId,
+                                  isExpanded: true,
+                                  decoration: InputDecoration(
+                                    labelText: 'جۆری کاڵا',
+                                    labelStyle:
+                                        AppTextStyles.bodyMedium.copyWith(
+                                      color:
+                                          theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                    floatingLabelStyle:
+                                        AppTextStyles.bodyMedium.copyWith(
+                                      color: theme.colorScheme.primary,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                    contentPadding:
+                                        const EdgeInsets.symmetric(
+                                      horizontal: 20,
+                                      vertical: 14,
+                                    ),
+                                    filled: true,
+                                    fillColor: theme.colorScheme.surface,
+                                    border: OutlineInputBorder(
+                                      borderRadius: fieldRadius,
+                                      borderSide: BorderSide(
+                                        color: theme.colorScheme.outline,
+                                        width: 1,
+                                      ),
+                                    ),
+                                    enabledBorder: OutlineInputBorder(
+                                      borderRadius: fieldRadius,
+                                      borderSide: BorderSide(
+                                        color: theme.colorScheme.outline
+                                            .withValues(alpha: 0.6),
+                                        width: 1,
+                                      ),
+                                    ),
+                                    focusedBorder: OutlineInputBorder(
+                                      borderRadius: fieldRadius,
+                                      borderSide: BorderSide(
+                                        color: theme.colorScheme.primary,
+                                        width: 1.5,
+                                      ),
+                                    ),
+                                  ),
+                                  items: [
+                                    const DropdownMenuItem<int?>(
+                                      value: null,
+                                      child: Text('بێ جۆر'),
+                                    ),
+                                    ...categories.map(
+                                      (c) => DropdownMenuItem<int?>(
+                                        value: c.id,
+                                        child: Text(
+                                          c.name,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                  onChanged: isSaving
+                                      ? null
+                                      : (value) {
+                                          setDialogState(() {
+                                            selectedCategoryId = value;
+                                          });
+                                        },
+                                );
+                              },
+                              loading: () => const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 12),
+                                child: Center(
+                                  child: SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              error: (err, stack) => Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 8),
+                                child: Text(
+                                  'کێشە لە هێنانی جۆرەکان',
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: AppColors.danger,
+                                  ),
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
+                            );
+                          },
+                        );
+                      }
+
+                      Widget buildFormFields(double availableWidth) {
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Text(
-                              item.product.name,
+                              currentProduct.name,
                               style: AppTextStyles.h2.copyWith(fontSize: 20),
                               textAlign: TextAlign.center,
                             ),
-                            if (item.product.barcode.isNotEmpty) ...[
+                            if (currentProduct.barcode.isNotEmpty) ...[
                               const SizedBox(height: AppSpacing.xs),
                               Text(
-                                'بارکۆد: ${item.product.barcode}',
+                                'بارکۆد: ${currentProduct.barcode}',
                                 style: AppTextStyles.caption.copyWith(
                                   color: theme.colorScheme.onSurfaceVariant,
                                 ),
@@ -1449,7 +1680,8 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                               controller: qtyController,
                               labelText: 'بڕی یەکە (${item.baseUnitName})',
                               keyboardType:
-                                  const TextInputType.numberWithOptions(decimal: true),
+                                  const TextInputType.numberWithOptions(
+                                      decimal: true),
                             ),
                             const SizedBox(height: AppSpacing.md),
                             AppTextField(
@@ -1457,38 +1689,158 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                               labelText:
                                   'تێچووی یەکەی کاڵا (${item.baseUnitName}) - د.ع',
                               keyboardType:
-                                  const TextInputType.numberWithOptions(decimal: true),
+                                  const TextInputType.numberWithOptions(
+                                      decimal: true),
                             ),
+                            const SizedBox(height: AppSpacing.md),
+                            buildPriceFields(availableWidth),
+                            const SizedBox(height: AppSpacing.md),
+                            buildCategoryField(),
                             const SizedBox(height: AppSpacing.xl),
                             // Primary action button only (GEMINI.md rule compliant)
                             AppButton(
                               text: 'پاشەکەوتکردن',
-                              onPressed: () {
+                              isLoading: isSaving,
+                              onPressed: () async {
+                                if (isSaving) return;
+
+                                double? parseNonNegative(
+                                  String raw,
+                                  double fallback,
+                                ) {
+                                  final trimmed = raw.trim();
+                                  if (trimmed.isEmpty) return fallback;
+                                  final parsed = double.tryParse(trimmed);
+                                  if (parsed == null || parsed < 0) return null;
+                                  return parsed;
+                                }
+
                                 final parsedQty =
-                                    double.tryParse(qtyController.text) ?? 1.0;
-                                final parsedCost =
-                                    double.tryParse(costController.text) ?? item.unitCost;
-                                final safeCost =
-                                    parsedCost >= 0 ? parsedCost : item.unitCost;
+                                    double.tryParse(qtyController.text.trim()) ??
+                                        1.0;
+                                final safeQty = parsedQty > 0 ? parsedQty : 1.0;
+
+                                final safeCost = parseNonNegative(
+                                  costController.text,
+                                  item.unitCost,
+                                );
+                                final safeN1 = parseNonNegative(
+                                  priceN1Controller.text,
+                                  currentProduct.priceN1,
+                                );
+                                final safeN2 = parseNonNegative(
+                                  priceN2Controller.text,
+                                  currentProduct.priceN2,
+                                );
+                                final safeN3 = parseNonNegative(
+                                  priceN3Controller.text,
+                                  currentProduct.priceN3,
+                                );
+
+                                if (safeCost == null ||
+                                    safeN1 == null ||
+                                    safeN2 == null ||
+                                    safeN3 == null) {
+                                  AppSnackbar.show(
+                                    ctx,
+                                    message:
+                                        'تکایە نرخ و تێچووی دروست بنووسە (نابێت لە سفر کەمتر بێت)',
+                                    type: SnackbarType.error,
+                                  );
+                                  return;
+                                }
+
+                                final costChanged =
+                                    (safeCost - currentProduct.costPrice).abs() >
+                                        0.0001;
+                                final n1Changed =
+                                    (safeN1 - currentProduct.priceN1).abs() >
+                                        0.0001;
+                                final n2Changed =
+                                    (safeN2 - currentProduct.priceN2).abs() >
+                                        0.0001;
+                                final n3Changed =
+                                    (safeN3 - currentProduct.priceN3).abs() >
+                                        0.0001;
+                                final pricesChanged = costChanged ||
+                                    n1Changed ||
+                                    n2Changed ||
+                                    n3Changed;
+                                final categoryChanged =
+                                    selectedCategoryId != initialCategoryId;
+                                final productChanged =
+                                    pricesChanged || categoryChanged;
+
+                                ProductModel updatedProduct = currentProduct;
+                                if (productChanged) {
+                                  setDialogState(() => isSaving = true);
+                                  try {
+                                    final payload = <String, dynamic>{
+                                      'name': currentProduct.name,
+                                      if (currentProduct.sku != null &&
+                                          currentProduct.sku!.trim().isNotEmpty)
+                                        'sku': currentProduct.sku!.trim(),
+                                      'barcode':
+                                          currentProduct.barcode.trim().isEmpty
+                                              ? null
+                                              : currentProduct.barcode.trim(),
+                                      'category_id': selectedCategoryId,
+                                      'supplier_id': currentProduct.supplierId,
+                                      'unit': currentProduct.unit,
+                                      'units_per_carton':
+                                          currentProduct.unitsPerCarton > 0
+                                              ? currentProduct.unitsPerCarton
+                                              : 1,
+                                      'cost_price': safeCost,
+                                      'price_n1': safeN1,
+                                      'price_n2': safeN2,
+                                      'price_n3': safeN3,
+                                      'image_path': currentProduct.imagePath,
+                                      'is_active': currentProduct.isActive,
+                                      'is_parent': currentProduct.isParent,
+                                      if (currentProduct.isVariant) ...{
+                                        'variant_name':
+                                            currentProduct.variantName,
+                                        'use_parent_price': pricesChanged
+                                            ? false
+                                            : currentProduct.useParentPrice,
+                                      },
+                                    };
+
+                                    updatedProduct = await ref
+                                        .read(productActionsProvider)
+                                        .updateProduct(
+                                            currentProduct.id, payload);
+                                  } catch (e) {
+                                    if (ctx.mounted) {
+                                      setDialogState(() => isSaving = false);
+                                      AppSnackbar.show(
+                                        ctx,
+                                        message:
+                                            'کێشە لە پاشەکەوتکردنی زانیاری کاڵا: ${e.toString().replaceAll('Exception: ', '')}',
+                                        type: SnackbarType.error,
+                                      );
+                                    }
+                                    return;
+                                  }
+                                }
 
                                 if (mounted) {
                                   setState(() {
                                     item.unitType = PurchaseUnitType.baseUnit;
-                                    item.quantity = parsedQty > 0 ? parsedQty : 1.0;
+                                    item.quantity = safeQty;
                                     item.cartonCost = null;
                                     item.unitCost = safeCost;
-                                    item.product = item.product.copyWith(
-                                        costPrice: safeCost.roundToDouble());
+                                    item.product = updatedProduct;
                                     _updatePaidAmountToTotal();
                                   });
                                   _notifyCartAndDialogChanged();
                                 }
-                                ref
-                                    .read(productsListProvider.notifier)
-                                    .addProductLocally(item.product);
                                 _saveCartDraft(forceSaveToBackend: true);
 
-                                Navigator.pop(ctx);
+                                if (ctx.mounted) {
+                                  Navigator.pop(ctx);
+                                }
                               },
                             ),
                           ],
@@ -1496,6 +1848,9 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                       }
 
                       if (isLandscape) {
+                        final formWidth =
+                            (constraints.maxWidth - (AppSpacing.md * 2) - AppSpacing.lg) *
+                                (6 / 11);
                         return Padding(
                           padding: const EdgeInsets.all(AppSpacing.md),
                           child: Row(
@@ -1509,7 +1864,7 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                               Expanded(
                                 flex: 6,
                                 child: SingleChildScrollView(
-                                  child: buildFormFields(),
+                                  child: buildFormFields(formWidth),
                                 ),
                               ),
                             ],
@@ -1517,6 +1872,8 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                         );
                       }
 
+                      final formWidth =
+                          constraints.maxWidth - (AppSpacing.md * 2);
                       return SingleChildScrollView(
                         padding: const EdgeInsets.all(AppSpacing.md),
                         child: Column(
@@ -1524,7 +1881,7 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                           children: [
                             buildImageWidget(),
                             const SizedBox(height: AppSpacing.lg),
-                            buildFormFields(),
+                            buildFormFields(formWidth),
                           ],
                         ),
                       );
@@ -1536,7 +1893,15 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
           },
         );
       },
-    );
+    ).whenComplete(() {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        qtyController.dispose();
+        costController.dispose();
+        priceN1Controller.dispose();
+        priceN2Controller.dispose();
+        priceN3Controller.dispose();
+      });
+    });
   }
 
   Future<void> _scanBarcode(List<ProductModel> allProducts) async {
