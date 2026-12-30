@@ -42,6 +42,8 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+backend/storage/app/private/*.json
+*-firebase-adminsdk-*.json
 
 # Widget Preview related
 .widget_preview/
