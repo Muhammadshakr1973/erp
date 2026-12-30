@@ -131,6 +131,8 @@ Route::prefix('v1')->group(function () {
         Route::get('/customers/{customer}/last-product-price/{productId}', [CustomerController::class, 'getLastProductPrice'])->middleware('permission:customers.view');
         
         // Users (Admin only)
+        Route::post('/users/upload-image', [UserController::class, 'uploadImage'])->middleware('permission:users.manage');
+        Route::post('/users/delete-image', [UserController::class, 'deleteImage'])->middleware('permission:users.manage');
         Route::apiResource('users', UserController::class)->middleware('permission:users.manage');
         
         // Orders

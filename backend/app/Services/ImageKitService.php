@@ -41,6 +41,17 @@ class ImageKitService
     }
 
     /**
+     * Upload a validated user image to ImageKit and return the hosted URL metadata.
+     *
+     * @throws \RuntimeException
+     */
+    public function uploadUserImage(UploadedFile $file): array
+    {
+        $folder = (string) config('services.imagekit.users_folder', '/users');
+        return $this->uploadImage($file, $folder, 'user');
+    }
+
+    /**
      * Upload a validated image to the given ImageKit folder and return hosted URL metadata.
      *
      * @throws \RuntimeException

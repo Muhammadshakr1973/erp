@@ -5,8 +5,11 @@ namespace App\Http\Controllers\Api\V1;
 use App\Events\RouteUpdated;
 use App\Events\UserUpdated;
 use App\Http\Controllers\Controller;
+use App\Models\Customer;
+use App\Models\Product;
 use App\Models\User;
 use App\Models\Role;
+use App\Services\ImageKitService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -30,6 +33,69 @@ class UserController extends Controller
                 'users' => $users,
                 'roles' => $roles
             ]
+        ]);
+    }
+
+    public function uploadImage(Request $request, ImageKitService $imageKitService): JsonResponse
+    {
+        if (!$request->user() || !$request->user()->isAdmin()) {
+            return response()->json([
+                'message' => 'تەنها خاوەن یان ئادمین دەتوانێت وێنەی بەکارهێنەر ئەپڵۆد بکات.',
+                'error' => 'Forbidden.'
+            ], 403);
+        }
+
+        $request->validate([
+            'image' => 'required|file|image|mimes:jpg,jpeg,png,webp,gif|max:5120',
+            'previous_url' => 'nullable|string|max:2048',
+        ], [
+            'image.required' => 'تکایە وێنەیەک هەڵبژێرە.',
+            'image.file' => 'فایلی نێردراو نادروستە.',
+            'image.image' => 'تکایە تەنها فایلی وێنە (JPG, PNG, WEBP, GIF) هەڵبژێرە.',
+            'image.mimes' => 'تەنها فۆرماتەکانی JPG, PNG, WEBP, GIF قبووڵ دەکرێن.',
+            'image.max' => 'قەبارەی وێنە نابێت لە 5 مێگابایت زیاتر بێت.',
+        ]);
+
+        try {
+            $result = $imageKitService->uploadUserImage($request->file('image'));
+
+            $previousUrl = trim((string) $request->input('previous_url', ''));
+            if ($previousUrl !== '' && $previousUrl !== ($result['url'] ?? '')) {
+                $this->deleteUnusedImage($previousUrl, $imageKitService);
+            }
+
+            return response()->json([
+                'message' => 'وێنەکە بە سەرکەوتوویی ئەپڵۆد کرا.',
+                'data' => $result,
+            ], 201);
+        } catch (\RuntimeException $e) {
+            $status = in_array($e->getCode(), [422, 502, 503], true) ? $e->getCode() : 502;
+
+            return response()->json([
+                'message' => $e->getMessage(),
+            ], $status);
+        }
+    }
+
+    public function deleteImage(Request $request, ImageKitService $imageKitService): JsonResponse
+    {
+        if (!$request->user() || !$request->user()->isAdmin()) {
+            return response()->json([
+                'message' => 'تەنها خاوەن یان ئادمین دەتوانێت وێنەی بەکارهێنەر بسڕێتەوە.',
+                'error' => 'Forbidden.'
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'url' => 'required|string|max:2048',
+        ]);
+
+        $url = trim($validated['url']);
+        $deleted = $this->deleteUnusedImage($url, $imageKitService);
+
+        return response()->json([
+            'message' => $deleted ? 'وێنەکە سڕدرایەوە.' : 'وێنەکە لە بەکارهێناندا یان بەردەست نییە.',
+            'deleted' => $deleted,
         ]);
     }
 
@@ -164,9 +230,10 @@ class UserController extends Controller
         ], 201);
     }
 
-    public function update(Request $request, $id): JsonResponse
+    public function update(Request $request, $id, ImageKitService $imageKitService): JsonResponse
     {
         $user = User::findOrFail($id);
+        $oldImageUrl = $user->image_url;
         $currentUser = $request->user();
 
         // Admin/Owner restrictions
@@ -275,6 +342,10 @@ class UserController extends Controller
 
         $user->update($updateData);
 
+        if ($oldImageUrl && $oldImageUrl !== $user->image_url) {
+            $this->deleteUnusedImage($oldImageUrl, $imageKitService);
+        }
+
         // Save routing schedule if provided and user is a salesman
         if ($user->isSalesman() && $request->has('route_plans')) {
             $routePlans = $request->input('route_plans');
@@ -346,7 +417,7 @@ class UserController extends Controller
         ]);
     }
 
-    public function destroy(Request $request, $id): JsonResponse
+    public function destroy(Request $request, $id, ImageKitService $imageKitService): JsonResponse
     {
         $user = User::findOrFail($id);
         $currentUser = $request->user();
@@ -375,7 +446,12 @@ class UserController extends Controller
 
         $deletedUserId = (int) $user->id;
         $deletedRoleId = (int) $user->role_id;
+        $oldImageUrl = $user->image_url;
         $user->delete();
+
+        if ($oldImageUrl) {
+            $this->deleteUnusedImage($oldImageUrl, $imageKitService);
+        }
 
         try {
             event(new UserUpdated('delete', $deletedUserId, $deletedRoleId));
@@ -386,5 +462,42 @@ class UserController extends Controller
         return response()->json([
             'message' => 'بەکارهێنەر بە سەرکەوتوویی سڕدرایەوە'
         ]);
+    }
+
+    private function deleteUnusedImage(?string $url, ImageKitService $imageKitService): bool
+    {
+        $trimmed = trim((string) $url);
+        if ($trimmed === '' || !$imageKitService->isManagedUrl($trimmed)) {
+            return false;
+        }
+
+        $baseUrl = strtok($trimmed, '?') ?: $trimmed;
+        $escapedBase = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $baseUrl);
+
+        $usedByUser = User::where('image_url', $trimmed)
+            ->orWhere('image_url', $baseUrl)
+            ->orWhereRaw("image_url LIKE ? ESCAPE '\\\\'", [$escapedBase . '?%'])
+            ->exists();
+        if ($usedByUser) {
+            return false;
+        }
+
+        $usedByCustomer = Customer::where('image_url', $trimmed)
+            ->orWhere('image_url', $baseUrl)
+            ->orWhereRaw("image_url LIKE ? ESCAPE '\\\\'", [$escapedBase . '?%'])
+            ->exists();
+        if ($usedByCustomer) {
+            return false;
+        }
+
+        $usedByProduct = Product::where('image_path', $trimmed)
+            ->orWhere('image_path', $baseUrl)
+            ->orWhereRaw("image_path LIKE ? ESCAPE '\\\\'", [$escapedBase . '?%'])
+            ->exists();
+        if ($usedByProduct) {
+            return false;
+        }
+
+        return $imageKitService->deleteByUrl($trimmed);
     }
 }
