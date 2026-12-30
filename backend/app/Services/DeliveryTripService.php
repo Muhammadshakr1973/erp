@@ -213,13 +213,7 @@ class DeliveryTripService
             ];
         });
 
-        // Notifications AFTER commit
         $order = $result['order'];
-        app(NotificationService::class)->notifyOrderDelivered($order, $user);
-
-        if ($result['payment']) {
-            app(NotificationService::class)->notifyPaymentReceived($result['payment'], $user);
-        }
 
         \Illuminate\Support\Facades\Cache::forget('admin_dashboard_kpis_v5');
         event(new \App\Events\DeliveryTripUpdated($result['trip_order']->trip, 'deliver_order'));

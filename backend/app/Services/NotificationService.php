@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Models\Customer;
-use App\Models\CustomerPayment;
 use App\Models\DeliveryTrip;
 use App\Models\DeviceToken;
 use App\Models\Notification;
@@ -167,59 +166,6 @@ class NotificationService
     // =========================================================================
 
     /**
-     * NOT-001: New Sales Order created -> notify Warehouse staff, Admins & Owner (excluding creator/salesman)
-     */
-    public function notifyNewOrderCreated(SalesOrder $order, $actor = null): void
-    {
-        $order->loadMissing(['customer', 'items', 'salesman', 'warehouse']);
-        if ($order->warehouse?->isVan() && !$order->wasRecentlyCreated) {
-            return;
-        }
-
-        $customerName = $order->customer?->name;
-        if (empty($customerName) || $order->customer_id == 0) {
-            $customerName = 'کڕیاری کاتی (بێ ناو)';
-        }
-
-        $isCustomerActor = $actor && method_exists($actor, 'isCustomer') && $actor->isCustomer();
-        $salesmanName = $isCustomerActor
-            ? $customerName . ' (کڕیار)'
-            : ($actor ? $actor->name : ($order->salesman ? $order->salesman->name : 'مەندوب'));
-        $itemsCount = $order->items ? $order->items->count() : 0;
-        $totalQty = $order->items ? (float) $order->items->sum('quantity') : 0;
-
-        $title = 'پسوڵەی فرۆشتنی نوێ دروستکرا';
-        $body = $isCustomerActor
-            ? "پسوڵەی نوێ لەلایەن کڕیار '{$customerName}'ەوە دروستکرا و نێردرا بۆ ئامادەکردن."
-            : "پسوڵە بۆ کڕیار '{$customerName}' لەلایەن '{$salesmanName}' دروستکرا.";
-
-        $data = [
-            'order_id' => $order->id,
-            'order_number' => $order->order_number,
-            'customer_id' => $order->customer_id,
-            'customer_name' => $customerName,
-            'salesman_name' => $salesmanName,
-            'items_count' => $itemsCount,
-            'total_quantity' => $totalQty,
-            'total_amount' => $order->total_amount,
-            'action' => 'open_order',
-        ];
-
-        // Exclude both creator ($actor) and salesman ($order->salesman_id) from receiving self-notification
-        $excludeUserIds = array_values(array_unique(array_filter([
-            $actor?->id,
-            $order->salesman_id,
-        ])));
-
-        if ($order->warehouse?->isVan()) {
-            $this->notifyAdmins(Notification::TYPE_ORDER, $title, $body, $data, $excludeUserIds);
-        } else {
-            // Notify Warehouse staff & Packers only (excluding creator & salesman)
-            $this->notifyRole(['warehouse', 'packer'], Notification::TYPE_ORDER, $title, $body, $data, $excludeUserIds);
-        }
-    }
-
-    /**
      * Notify about order deletion (especially empty orders deleted by warehouse staff)
      * -> notify Salesman who created it, Admins & Owner
      */
@@ -255,100 +201,6 @@ class NotificationService
         ])));
 
         $this->notifyAdmins(Notification::TYPE_ORDER, $title, $body, $data, $excludeUserIds);
-    }
-
-    /**
-     * NOT-013: New Customer created -> notify Admins & Owner (excluding creator)
-     */
-    public function notifyNewCustomerCreated(Customer $customer, $actor = null): void
-    {
-        $creatorName = $actor ? $actor->name : ($customer->creator ? $customer->creator->name : 'مەندوب');
-        $title = 'کڕیاری نوێ زیادکرا';
-        $body = "کڕیار '{$customer->name}' لەلایەن '{$creatorName}' زیادکرا.";
-
-        $data = [
-            'customer_id' => $customer->id,
-            'customer_name' => $customer->name,
-            'action' => 'open_customer',
-        ];
-
-        $excludeUserIds = array_values(array_unique(array_filter([
-            $actor?->id,
-            $customer->created_by ?? null,
-        ])));
-
-        $this->notifyRole(['admin', 'owner'], Notification::TYPE_CUSTOMER, $title, $body, $data, $excludeUserIds);
-    }
-
-    /**
-     * NOT-002: Order packed & Ready for delivery -> notify Admins & Owner (drivers notified on trip assignment)
-     */
-    public function notifyOrderReadyForDelivery(SalesOrder $order, $actor = null): void
-    {
-        $customerName = $order->customer?->name ?? 'کڕیار';
-        $title = 'پسوڵە ئامادەیە بۆ گەیاندن';
-        $body = "پسوڵە بۆ کڕیار '{$customerName}' ئامادەی گەیاندنە.";
-
-        $data = [
-            'order_id' => $order->id,
-            'order_number' => $order->order_number,
-            'customer_id' => $order->customer_id,
-            'action' => 'open_order',
-        ];
-
-        // Notify Admins and Owner (drivers notified only when assigned to a trip)
-        $this->notifyRole(['admin', 'owner'], Notification::TYPE_ORDER, $title, $body, $data);
-    }
-
-    /**
-     * NOT-003: Order Delivered -> notify Salesman, Admins, Owner
-     */
-    public function notifyOrderDelivered(SalesOrder $order, $actor = null): void
-    {
-        $customerName = $order->customer?->name ?? 'کڕیار';
-        $title = 'پسوڵە بە سەرکەوتوویی گەییندرا';
-        $body = "پسوڵە بۆ کڕیار '{$customerName}' گەییندرا.";
-
-        $data = [
-            'order_id' => $order->id,
-            'order_number' => $order->order_number,
-            'customer_id' => $order->customer_id,
-            'action' => 'open_order',
-        ];
-
-        // Notify salesman who made the order
-        if ($order->salesman_id) {
-            $this->notifyUser($order->salesman_id, Notification::TYPE_ORDER, $title, $body, $data);
-        }
-
-        // Also notify admins/owner
-        $this->notifyAdmins(Notification::TYPE_ORDER, $title, $body, $data);
-    }
-
-    /**
-     * NOT-004: Payment received -> notify Admins, Owner (excluding payment receiver)
-     */
-    public function notifyPaymentReceived(CustomerPayment $payment, $actor = null): void
-    {
-        $customerName = $payment->customer?->name ?? 'کڕیار';
-        $amountStr = number_format($payment->amount, 0) . ' د.ع';
-        $title = 'پارەدانی کڕیار وەرگیرا';
-        $body = "بڕی {$amountStr} لەلایەن کڕیار '{$customerName}' وەرگیرا.";
-
-        $data = [
-            'payment_id' => $payment->id,
-            'payment_number' => $payment->payment_number,
-            'customer_id' => $payment->customer_id,
-            'amount' => $payment->amount,
-            'action' => 'open_payment',
-        ];
-
-        $excludeUserIds = array_values(array_unique(array_filter([
-            $actor?->id,
-            $payment->received_by ?? null,
-        ])));
-
-        $this->notifyAdmins(Notification::TYPE_PAYMENT, $title, $body, $data, $excludeUserIds);
     }
 
     /**
@@ -487,11 +339,37 @@ class NotificationService
     public function notifyDeliveryTripAssigned(DeliveryTrip $trip): void
     {
         $title = 'گەشتی گەیاندنی نوێت بۆ دانرا';
-        $body = "گەشتی گەیاندن بە {$trip->total_orders} پسوڵەوە دیاریکرا.";
+        $dayName = null;
+        $tripDateStr = null;
+
+        if ($trip->trip_date) {
+            $carbonDate = \Carbon\Carbon::parse($trip->trip_date);
+            $dayMap = [
+                'Saturday'  => 'شەممە',
+                'Sunday'    => 'یەکشەممە',
+                'Monday'    => 'دووشەممە',
+                'Tuesday'   => 'سێشەممە',
+                'Wednesday' => 'چوارشەممە',
+                'Thursday'  => 'پێنجشەممە',
+                'Friday'    => 'هەینی',
+            ];
+            $dayName = $dayMap[$carbonDate->format('l')] ?? null;
+            $tripDateStr = $carbonDate->toDateString();
+        }
+
+        if ($dayName && $tripDateStr) {
+            $body = "گەشتی گەیاندن بۆ ڕۆژی {$dayName} ({$tripDateStr}) بە {$trip->total_orders} پسوڵەوە دیاریکرا.";
+        } elseif ($dayName) {
+            $body = "گەشتی گەیاندن بۆ ڕۆژی {$dayName} بە {$trip->total_orders} پسوڵەوە دیاریکرا.";
+        } else {
+            $body = "گەشتی گەیاندن بە {$trip->total_orders} پسوڵەوە دیاریکرا.";
+        }
 
         $data = [
             'trip_id' => $trip->id,
             'trip_number' => $trip->trip_number,
+            'trip_date' => $tripDateStr,
+            'trip_day' => $dayName,
             'total_orders' => $trip->total_orders,
             'action' => 'open_trip',
         ];

@@ -284,11 +284,6 @@ class SalesOrderService
             });
         });
 
-        // Notify new order created AFTER database commit if not DRAFT
-        if ($order->status !== SalesOrder::STATUS_DRAFT) {
-            $this->dispatchOrderNotification($order, $user);
-        }
-
         try {
             event(new \App\Events\SalesOrderUpdated($order, 'create'));
         } catch (\Throwable $e) {
@@ -424,9 +419,6 @@ class SalesOrderService
             event(new \App\Events\SalesOrderUpdated($updatedOrder, 'update'));
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::warning("Event broadcast failed for order update: " . $e->getMessage());
-        }
-        if ($updatedOrder->status !== SalesOrder::STATUS_DRAFT && $previousItemCount === 0 && $newItemCount > 0) {
-            $this->dispatchOrderNotification($updatedOrder, $user);
         }
 
         return $updatedOrder;
@@ -684,22 +676,6 @@ class SalesOrderService
 
             return $lockedOrder;
         });
-
-        if ($oldStatus !== $newStatus) {
-            if ($oldStatus === SalesOrder::STATUS_DRAFT && $newStatus === SalesOrder::STATUS_PACKING) {
-                try {
-                    app(NotificationService::class)->notifyNewOrderCreated($updatedOrder, $user);
-                } catch (\Throwable $e) {
-                    \Illuminate\Support\Facades\Log::warning("Notification dispatch failed for submitted draft order: " . $e->getMessage());
-                }
-            } elseif ($newStatus === SalesOrder::STATUS_READY) {
-                try {
-                    app(NotificationService::class)->notifyOrderReadyForDelivery($updatedOrder, $user);
-                } catch (\Throwable $e) {
-                    \Illuminate\Support\Facades\Log::warning("Notification dispatch failed for ready order: " . $e->getMessage());
-                }
-            }
-        }
 
         try {
             event(new \App\Events\SalesOrderUpdated($updatedOrder, 'status_change'));
@@ -1630,9 +1606,6 @@ class SalesOrderService
 
         try {
             event(new \App\Events\SalesOrderUpdated($updatedOrder, 'update'));
-            if ($updatedOrder->status !== SalesOrder::STATUS_DRAFT && $previousItemCount === 0 && $newItemCount > 0) {
-                $this->dispatchOrderNotification($updatedOrder, $user);
-            }
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::warning("Event broadcast failed for shared order update: " . $e->getMessage());
         }
@@ -1668,18 +1641,6 @@ class SalesOrderService
         }
 
         return Customer::lockForUpdate()->findOrFail($id);
-    }
-
-    /**
-     * Helper to dispatch warehouse notification when order contains items and has not been notified yet
-     */
-    private function dispatchOrderNotification(SalesOrder $order, $user): void
-    {
-        try {
-            app(NotificationService::class)->notifyNewOrderCreated($order, $user);
-        } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning("Notification dispatch failed for order #{$order->id}: " . $e->getMessage());
-        }
     }
 
     /**
