@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\Warehouse;
 use App\Models\WarehouseStock;
+use App\Services\ImageKitService;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -115,6 +116,34 @@ class ProductController extends Controller
             'message' => 'زانیاریی کاڵا',
             'data' => $productData
         ]);
+    }
+
+    public function uploadImage(Request $request, ImageKitService $imageKitService): JsonResponse
+    {
+        $request->validate([
+            'image' => 'required|file|image|mimes:jpg,jpeg,png,webp,gif|max:5120',
+        ], [
+            'image.required' => 'تکایە وێنەیەک هەڵبژێرە.',
+            'image.file' => 'فایلی نێردراو نادروستە.',
+            'image.image' => 'تکایە تەنها فایلی وێنە (JPG, PNG, WEBP, GIF) هەڵبژێرە.',
+            'image.mimes' => 'تەنها فۆرماتەکانی JPG, PNG, WEBP, GIF قبووڵ دەکرێن.',
+            'image.max' => 'قەبارەی وێنە نابێت لە 5 مێگابایت زیاتر بێت.',
+        ]);
+
+        try {
+            $result = $imageKitService->uploadProductImage($request->file('image'));
+
+            return response()->json([
+                'message' => 'وێنەکە بە سەرکەوتوویی ئەپڵۆد کرا.',
+                'data' => $result,
+            ], 201);
+        } catch (\RuntimeException $e) {
+            $status = in_array($e->getCode(), [422, 502, 503], true) ? $e->getCode() : 502;
+
+            return response()->json([
+                'message' => $e->getMessage(),
+            ], $status);
+        }
     }
 
     public function store(Request $request): JsonResponse

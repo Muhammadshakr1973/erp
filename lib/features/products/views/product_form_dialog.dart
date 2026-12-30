@@ -1,10 +1,13 @@
 import 'dart:math';
 import 'dart:ui';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 
+import '../../../core/components/app_snackbar.dart';
 import '../../../core/components/app_text_field.dart';
 import '../../../core/components/app_button.dart';
 import '../../../core/components/global_numeric_keyboard.dart';
@@ -46,7 +49,10 @@ class ProductFormDialog extends ConsumerStatefulWidget {
 class _ProductFormDialogState extends ConsumerState<ProductFormDialog> {
   final _formKey = GlobalKey<FormState>();
   final _categoryFieldKey = GlobalKey<FormFieldState<int>>();
+  final ImagePicker _imagePicker = ImagePicker();
   bool _isLoading = false;
+  bool _isUploadingImage = false;
+  Uint8List? _localImagePreviewBytes;
 
   late TextEditingController _nameController;
   late TextEditingController _barcodeController;
@@ -165,6 +171,246 @@ class _ProductFormDialogState extends ConsumerState<ProductFormDialog> {
     if (url.trim().isEmpty) return false;
     final uri = Uri.tryParse(url.trim());
     return uri != null && (uri.scheme == 'http' || uri.scheme == 'https');
+  }
+
+  Future<void> _pickAndUploadImage(ImageSource source) async {
+    if (_isUploadingImage) return;
+    try {
+      final XFile? picked = await _imagePicker.pickImage(
+        source: source,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 85,
+      );
+      if (picked == null || !mounted) return;
+
+      final bytes = await picked.readAsBytes();
+      if (!mounted) return;
+
+      if (bytes.isEmpty) {
+        AppSnackbar.error(context, 'فایلی وێنەکە بەتاڵە.');
+        return;
+      }
+
+      const maxBytes = 5 * 1024 * 1024;
+      if (bytes.length > maxBytes) {
+        AppSnackbar.error(context, 'قەبارەی وێنە نابێت لە 5 مێگابایت زیاتر بێت.');
+        return;
+      }
+
+      final allowedExtensions = {'jpg', 'jpeg', 'png', 'webp', 'gif'};
+      final rawName = picked.name.trim();
+      final ext =
+          rawName.contains('.') ? rawName.split('.').last.toLowerCase() : '';
+      if (ext.isNotEmpty && !allowedExtensions.contains(ext)) {
+        AppSnackbar.error(
+          context,
+          'تەنها فۆرماتەکانی JPG, PNG, WEBP, GIF قبووڵ دەکرێن.',
+        );
+        return;
+      }
+
+      setState(() {
+        _localImagePreviewBytes = bytes;
+        _isUploadingImage = true;
+      });
+
+      final uploadedUrl = await ref
+          .read(productActionsProvider)
+          .uploadProductImage(
+            bytes: bytes,
+            fileName: rawName.isNotEmpty ? rawName : 'product.jpg',
+          );
+
+      if (!mounted) return;
+      setState(() {
+        _imageUrlController.text = uploadedUrl;
+        _localImagePreviewBytes = null;
+        _isUploadingImage = false;
+      });
+      AppSnackbar.success(context, 'وێنەکە بە سەرکەوتوویی ئەپڵۆد کرا');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _localImagePreviewBytes = null;
+        _isUploadingImage = false;
+      });
+      final message = e.toString().replaceFirst('Exception: ', '');
+      AppSnackbar.error(context, message);
+    }
+  }
+
+  Widget _buildImageUploadSection(ThemeData theme, bool isMobile) {
+    final hasValidUrl = _isValidImageUrl(_imageUrlController.text);
+    final hasPreview = _localImagePreviewBytes != null || hasValidUrl;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: theme.colorScheme.outlineVariant,
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Stack(
+            children: [
+              InkWell(
+                onTap: _isUploadingImage
+                    ? null
+                    : () => _pickAndUploadImage(ImageSource.gallery),
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  width: isMobile ? 84 : 96,
+                  height: isMobile ? 84 : 96,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerHighest
+                        .withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: theme.colorScheme.outline.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: _localImagePreviewBytes != null
+                      ? Image.memory(
+                          _localImagePreviewBytes!,
+                          fit: BoxFit.cover,
+                        )
+                      : hasValidUrl
+                          ? CachedNetworkImage(
+                              imageUrl: _imageUrlController.text.trim(),
+                              fit: BoxFit.cover,
+                              errorWidget: (context, url, error) => const Icon(
+                                Icons.image_not_supported_outlined,
+                                color: Colors.grey,
+                                size: 30,
+                              ),
+                            )
+                          : Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  Icons.add_photo_alternate_outlined,
+                                  color: theme.colorScheme.primary,
+                                  size: 28,
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'وێنە',
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                ),
+              ),
+              if (_isUploadingImage)
+                Positioned.fill(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: const Center(
+                      child: SizedBox(
+                        width: 26,
+                        height: 26,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (hasPreview && !_isUploadingImage)
+                Positioned(
+                  top: 4,
+                  left: 4,
+                  child: Material(
+                    color: Colors.black.withValues(alpha: 0.6),
+                    shape: const CircleBorder(),
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () {
+                        setState(() {
+                          _imageUrlController.clear();
+                          _localImagePreviewBytes = null;
+                        });
+                      },
+                      child: const Padding(
+                        padding: EdgeInsets.all(4),
+                        child: Icon(
+                          Icons.close,
+                          size: 14,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    FilledButton.tonalIcon(
+                      onPressed: _isUploadingImage
+                          ? null
+                          : () => _pickAndUploadImage(ImageSource.gallery),
+                      icon: _isUploadingImage
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.upload_rounded, size: 18),
+                      label: Text(
+                        _isUploadingImage
+                            ? 'ئەپڵۆد دەکرێت...'
+                            : 'ئەپڵۆدکردنی وێنە',
+                        style: const TextStyle(fontFamily: 'KJino'),
+                      ),
+                    ),
+                    if (!kIsWeb)
+                      OutlinedButton.icon(
+                        onPressed: _isUploadingImage
+                            ? null
+                            : () => _pickAndUploadImage(ImageSource.camera),
+                        icon: const Icon(Icons.camera_alt_outlined, size: 17),
+                        label: const Text(
+                          'کامێرا',
+                          style: TextStyle(fontFamily: 'KJino'),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                AppTextField(
+                  controller: _imageUrlController,
+                  labelText: 'لینکی وێنە',
+                  hintText: 'https://ik.imagekit.io/gardi/...',
+                  onChanged: (v) => setState(() {}),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   String _generateRandomBarcode() {
@@ -839,6 +1085,7 @@ class _ProductFormDialogState extends ConsumerState<ProductFormDialog> {
   }
 
   Future<void> _submit() async {
+    if (_isUploadingImage) return;
     if (!_formKey.currentState!.validate()) return;
 
     if (_isParentMode) {
@@ -1071,46 +1318,8 @@ class _ProductFormDialogState extends ConsumerState<ProductFormDialog> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        // Image URL and Preview
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: AppTextField(
-                                controller: _imageUrlController,
-                                labelText: 'لینکی وێنە',
-                                hintText: 'https://...',
-                                onChanged: (v) => setState(() {}),
-                              ),
-                            ),
-                            if (_isValidImageUrl(_imageUrlController.text)) ...[
-                              const SizedBox(width: AppSpacing.md),
-                              Container(
-                                width: 80,
-                                height: 80,
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: theme.colorScheme.outlineVariant,
-                                  ),
-                                ),
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(12),
-                                  child: CachedNetworkImage(
-                                    imageUrl: _imageUrlController.text,
-                                    fit: BoxFit.cover,
-                                    errorWidget:
-                                        (context, url, error) =>
-                                            const Icon(
-                                              Icons.image_not_supported,
-                                              color: Colors.grey,
-                                            ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
+                        // Image Upload, URL, and Preview
+                        _buildImageUploadSection(theme, isMobile),
                         const SizedBox(height: AppSpacing.md),
 
                         // Parent / Variant mode banner or switch
@@ -1860,7 +2069,7 @@ class _ProductFormDialogState extends ConsumerState<ProductFormDialog> {
                   child: AppButton(
                     text: 'پاشەکەوت',
                     isLoading: _isLoading,
-                    onPressed: _submit,
+                    onPressed: _isUploadingImage ? null : _submit,
                   ),
                 ),
               ],
