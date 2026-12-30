@@ -283,6 +283,7 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
               !_isAnonymousSupplierName(draft.supplierName))
           ? draft.supplierId
           : null;
+      _lowStockSupplierFilterId = _selectedSupplierId;
       _selectedWarehouseId = draft.warehouseId;
       _poNotesController.text = draft.notes ?? '';
       _poPaidAmountController.text = draft.paidAmount.round().toString();
@@ -344,6 +345,7 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
   }) async {
     try {
       _selectedSupplierId = supplierId;
+      _lowStockSupplierFilterId = supplierId;
       final defaultWhId = _selectedWarehouseId ??
           (warehouses.any((w) => (w as dynamic).isMain == true)
               ? (warehouses.firstWhere((w) => (w as dynamic).isMain == true) as dynamic).id
@@ -755,6 +757,7 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
             _purchaseCart.addAll(restoredItems);
             if (decoded['supplier_id'] != null) {
               _selectedSupplierId = decoded['supplier_id'] as int?;
+              _lowStockSupplierFilterId = _selectedSupplierId;
             }
             if (decoded['warehouse_id'] != null) {
               _selectedWarehouseId = decoded['warehouse_id'] as int?;
@@ -840,7 +843,10 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
       ref.invalidate(suppliersListProvider);
       await ref.read(suppliersListProvider.future);
       if (!mounted) return;
-      setState(() => _selectedSupplierId = result.id);
+      setState(() {
+        _selectedSupplierId = result.id;
+        _lowStockSupplierFilterId = result.id;
+      });
       onSupplierSelectionChanged?.call();
       await _saveCartDraft();
     } else if (result == true) {
@@ -3123,6 +3129,7 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
             .toList();
         if (_selectedSupplierId == null && createdProduct.supplierId != null) {
           _selectedSupplierId = createdProduct.supplierId;
+          _lowStockSupplierFilterId = createdProduct.supplierId;
         }
         if (variants.length == 1) {
           _addProductToCart(variants.first);
@@ -3141,6 +3148,7 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
       ref.read(productsListProvider.notifier).addProductLocally(createdProduct);
       if (_selectedSupplierId == null && createdProduct.supplierId != null) {
         _selectedSupplierId = createdProduct.supplierId;
+        _lowStockSupplierFilterId = createdProduct.supplierId;
       }
       final existingIdx = _purchaseCart.indexWhere((it) => it.product.id == createdProduct!.id);
       if (existingIdx >= 0) {
@@ -3410,10 +3418,6 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
             return false;
           }
           if (draftOrderProductIds.contains(p.id)) {
-            return false;
-          }
-          if (_selectedSupplierId != null &&
-              p.supplierId != _selectedSupplierId) {
             return false;
           }
           if (p.minStockLevel > 0) {
@@ -4060,7 +4064,7 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                               onChanged: (value) {
                                 setState(() {
                                   _selectedSupplierId = value;
-                                  _lowStockSupplierFilterId = null;
+                                  _lowStockSupplierFilterId = value;
                                 });
                                 onSupplierSelectionChanged?.call();
                                 _notifyCartAndDialogChanged();
