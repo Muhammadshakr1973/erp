@@ -24,10 +24,27 @@ class ImageKitService
      */
     public function uploadProductImage(UploadedFile $file): array
     {
-        $privateKey = trim((string) config('services.imagekit.private_key', ''));
+        $configHasSection = is_array(config('services.imagekit'));
+        $configPrivateKey = (string) config('services.imagekit.private_key', '');
+        $envPrivateKey = $configPrivateKey === '' ? (string) env('IMAGEKIT_PRIVATE_KEY', '') : '';
+        $privateKey = trim($configPrivateKey !== '' ? $configPrivateKey : $envPrivateKey, " \t\n\r\0\x0B\"'");
+
         if ($privateKey === '') {
+            $envPath = base_path('.env');
+            $envExists = is_file($envPath);
+            $envHasKey = $envExists && str_contains((string) @file_get_contents($envPath), 'IMAGEKIT_PRIVATE_KEY=');
+            $configCached = app()->configurationIsCached();
+            $diagnostic = sprintf(
+                '[services_imagekit=%s | env_exists=%s | env_has_key=%s | config_cached=%s | folder=%s]',
+                $configHasSection ? 'yes' : 'no',
+                $envExists ? 'yes' : 'no',
+                $envHasKey ? 'yes' : 'no',
+                $configCached ? 'yes' : 'no',
+                basename(base_path())
+            );
+
             throw new \RuntimeException(
-                'کلیلی ImageKit لە سێرڤەر ڕێکنەخراوە. تکایە IMAGEKIT_PRIVATE_KEY لە فایلی .env زیاد بکە.',
+                'کلیلی ImageKit لە سێرڤەر ڕێکنەخراوە. ' . $diagnostic,
                 503
             );
         }
