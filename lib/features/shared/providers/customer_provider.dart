@@ -982,5 +982,66 @@ class CustomerActions {
       return null;
     }
   }
+
+  Future<String> uploadCustomerImage({
+    required Uint8List bytes,
+    required String fileName,
+    String? previousUrl,
+  }) async {
+    try {
+      final fields = <String, dynamic>{
+        'image': MultipartFile.fromBytes(
+          bytes,
+          filename: fileName.trim().isEmpty ? 'customer.jpg' : fileName.trim(),
+        ),
+      };
+      if (previousUrl != null && previousUrl.trim().isNotEmpty) {
+        fields['previous_url'] = previousUrl.trim();
+      }
+      final formData = FormData.fromMap(fields);
+      final response = await api.client.post(
+        '/customers/upload-image',
+        data: formData,
+        options: Options(
+          contentType: 'multipart/form-data',
+          sendTimeout: const Duration(seconds: 60),
+          receiveTimeout: const Duration(seconds: 60),
+        ),
+      );
+      if (response.statusCode != null &&
+          response.statusCode! >= 200 &&
+          response.statusCode! < 300 &&
+          response.data is Map) {
+        final data = response.data['data'];
+        final rawUrl = (data is Map ? data['url'] : response.data['url'])
+            ?.toString()
+            .trim();
+        if (rawUrl != null && rawUrl.isNotEmpty) {
+          final uri = Uri.tryParse(rawUrl);
+          if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http')) {
+            return rawUrl;
+          }
+        }
+      }
+      throw Exception(
+        api.formatInvalidStatusError(response.statusCode, response.data),
+      );
+    } on DioException catch (e) {
+      throw Exception(api.parseError(e));
+    }
+  }
+
+  Future<void> deleteUnusedCustomerImage(String url) async {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return;
+    try {
+      await api.client.post(
+        '/customers/delete-image',
+        data: {'url': trimmed},
+      );
+    } catch (_) {
+      // Best-effort cleanup of abandoned temp upload
+    }
+  }
 }
 

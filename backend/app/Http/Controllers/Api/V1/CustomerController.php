@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\Customer\StoreCustomerRequest;
 use App\Http\Requests\Api\V1\Customer\UpdateCustomerRequest;
 use App\Models\Customer;
+use App\Models\Product;
 use App\Services\CustomerService;
+use App\Services\ImageKitService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -59,7 +61,70 @@ class CustomerController extends Controller
         ], 200);
     }
 
-    public function update(UpdateCustomerRequest $request, Customer $customer): JsonResponse
+    public function uploadImage(Request $request, ImageKitService $imageKitService): JsonResponse
+    {
+        if (!$request->user() || !$request->user()->isAdmin()) {
+            return response()->json([
+                'message' => 'تەنها خاوەن یان ئادمین دەتوانێت وێنەی کڕیار ئەپڵۆد بکات.',
+                'error' => 'Forbidden.'
+            ], 403);
+        }
+
+        $request->validate([
+            'image' => 'required|file|image|mimes:jpg,jpeg,png,webp,gif|max:5120',
+            'previous_url' => 'nullable|string|max:2048',
+        ], [
+            'image.required' => 'تکایە وێنەیەک هەڵبژێرە.',
+            'image.file' => 'فایلی نێردراو نادروستە.',
+            'image.image' => 'تکایە تەنها فایلی وێنە (JPG, PNG, WEBP, GIF) هەڵبژێرە.',
+            'image.mimes' => 'تەنها فۆرماتەکانی JPG, PNG, WEBP, GIF قبووڵ دەکرێن.',
+            'image.max' => 'قەبارەی وێنە نابێت لە 5 مێگابایت زیاتر بێت.',
+        ]);
+
+        try {
+            $result = $imageKitService->uploadCustomerImage($request->file('image'));
+
+            $previousUrl = trim((string) $request->input('previous_url', ''));
+            if ($previousUrl !== '' && $previousUrl !== ($result['url'] ?? '')) {
+                $this->deleteUnusedImage($previousUrl, $imageKitService);
+            }
+
+            return response()->json([
+                'message' => 'وێنەکە بە سەرکەوتوویی ئەپڵۆد کرا.',
+                'data' => $result,
+            ], 201);
+        } catch (\RuntimeException $e) {
+            $status = in_array($e->getCode(), [422, 502, 503], true) ? $e->getCode() : 502;
+
+            return response()->json([
+                'message' => $e->getMessage(),
+            ], $status);
+        }
+    }
+
+    public function deleteImage(Request $request, ImageKitService $imageKitService): JsonResponse
+    {
+        if (!$request->user() || !$request->user()->isAdmin()) {
+            return response()->json([
+                'message' => 'تەنها خاوەن یان ئادمین دەتوانێت وێنەی کڕیار بسڕێتەوە.',
+                'error' => 'Forbidden.'
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'url' => 'required|string|max:2048',
+        ]);
+
+        $url = trim($validated['url']);
+        $deleted = $this->deleteUnusedImage($url, $imageKitService);
+
+        return response()->json([
+            'message' => $deleted ? 'وێنەکە سڕدرایەوە.' : 'وێنەکە لە بەکارهێناندا یان بەردەست نییە.',
+            'deleted' => $deleted,
+        ]);
+    }
+
+    public function update(UpdateCustomerRequest $request, Customer $customer, ImageKitService $imageKitService): JsonResponse
     {
         if ($request->user()->isCustomer() || !$request->user()->hasCustomerAccess($customer)) {
             return response()->json([
@@ -68,8 +133,13 @@ class CustomerController extends Controller
             ], 403);
         }
 
+        $oldImageUrl = $customer->image_url;
         $customer = $this->customerService->updateCustomer($customer, $request->validated());
         $customer->load('route');
+
+        if ($oldImageUrl && $oldImageUrl !== $customer->image_url) {
+            $this->deleteUnusedImage($oldImageUrl, $imageKitService);
+        }
         
         return response()->json([
             'message' => 'زانیاری کڕیار بەسەرکەوتوویی نوێکرایەوە',
@@ -77,7 +147,7 @@ class CustomerController extends Controller
         ], 200);
     }
 
-    public function destroy(Request $request, Customer $customer): JsonResponse
+    public function destroy(Request $request, Customer $customer, ImageKitService $imageKitService): JsonResponse
     {
         if ($request->user()->isCustomer() || !$request->user()->hasCustomerAccess($customer)) {
             return response()->json([
@@ -86,11 +156,45 @@ class CustomerController extends Controller
             ], 403);
         }
 
+        $oldImageUrl = $customer->image_url;
         $this->customerService->deleteCustomer($customer);
+
+        if ($oldImageUrl) {
+            $this->deleteUnusedImage($oldImageUrl, $imageKitService);
+        }
         
         return response()->json([
             'message' => 'کڕیار بەسەرکەوتوویی سڕایەوە'
         ], 200);
+    }
+
+    private function deleteUnusedImage(?string $url, ImageKitService $imageKitService): bool
+    {
+        $trimmed = trim((string) $url);
+        if ($trimmed === '' || !$imageKitService->isManagedUrl($trimmed)) {
+            return false;
+        }
+
+        $baseUrl = strtok($trimmed, '?') ?: $trimmed;
+        $escapedBase = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $baseUrl);
+
+        $usedByCustomer = Customer::where('image_url', $trimmed)
+            ->orWhere('image_url', $baseUrl)
+            ->orWhereRaw("image_url LIKE ? ESCAPE '\\\\'", [$escapedBase . '?%'])
+            ->exists();
+        if ($usedByCustomer) {
+            return false;
+        }
+
+        $usedByProduct = Product::where('image_path', $trimmed)
+            ->orWhere('image_path', $baseUrl)
+            ->orWhereRaw("image_path LIKE ? ESCAPE '\\\\'", [$escapedBase . '?%'])
+            ->exists();
+        if ($usedByProduct) {
+            return false;
+        }
+
+        return $imageKitService->deleteByUrl($trimmed);
     }
 
     public function ledger(Request $request, Customer $customer): JsonResponse

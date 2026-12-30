@@ -25,6 +25,28 @@ class ImageKitService
      */
     public function uploadProductImage(UploadedFile $file): array
     {
+        $folder = (string) config('services.imagekit.folder', '/products');
+        return $this->uploadImage($file, $folder, 'product');
+    }
+
+    /**
+     * Upload a validated customer image to ImageKit and return the hosted URL metadata.
+     *
+     * @throws \RuntimeException
+     */
+    public function uploadCustomerImage(UploadedFile $file): array
+    {
+        $folder = (string) config('services.imagekit.customers_folder', '/customers');
+        return $this->uploadImage($file, $folder, 'customer');
+    }
+
+    /**
+     * Upload a validated image to the given ImageKit folder and return hosted URL metadata.
+     *
+     * @throws \RuntimeException
+     */
+    public function uploadImage(UploadedFile $file, string $targetFolder = '/products', string $prefix = 'image'): array
+    {
         $privateKey = $this->resolvePrivateKey();
         if ($privateKey === '') {
             throw new \RuntimeException(
@@ -55,9 +77,10 @@ class ImageKitService
             throw new \RuntimeException('فایلی وێنەکە بەتاڵە یان ناخوێندرێتەوە.', 422);
         }
 
+        $safePrefix = preg_replace('/[^a-z0-9_-]/', '', strtolower($prefix)) ?: 'image';
         $extension = self::ALLOWED_MIME_EXTENSIONS[$mimeType];
-        $fileName = 'product_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $extension;
-        $folder = $this->normalizeFolder((string) config('services.imagekit.folder', '/products'));
+        $fileName = $safePrefix . '_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $extension;
+        $folder = $this->normalizeFolder($targetFolder);
 
         try {
             $response = Http::timeout(30)

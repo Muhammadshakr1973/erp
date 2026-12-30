@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:pos_app/core/utils/formatters.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -33,6 +37,13 @@ class CustomerFormDialog extends ConsumerStatefulWidget {
 class _CustomerFormDialogState extends ConsumerState<CustomerFormDialog> {
   final _formKey = GlobalKey<FormState>();
   final _paymentFormKey = GlobalKey<FormState>();
+  final ImagePicker _imagePicker = ImagePicker();
+  late final CustomerActions _customerActions;
+  String? _initialImageUrl;
+  final Set<String> _sessionUploadedUrls = {};
+  bool _didSaveSuccessfully = false;
+  bool _isUploadingImage = false;
+  Uint8List? _localImagePreviewBytes;
   bool _isLoading = false;
   bool _isPaying = false;
   String? _nameError;
@@ -67,6 +78,8 @@ class _CustomerFormDialogState extends ConsumerState<CustomerFormDialog> {
   @override
   void initState() {
     super.initState();
+    _customerActions = ref.read(customerActionsProvider);
+    _initialImageUrl = widget.customer?.imageUrl?.trim();
     if (widget.customer != null) {
       _ledgerFilters = {'customer_id': widget.customer!.id.toString()};
     }
@@ -109,7 +122,287 @@ class _CustomerFormDialogState extends ConsumerState<CustomerFormDialog> {
     _loginCodeController.dispose();
     _paymentAmountController.dispose();
     _paymentNotesController.dispose();
+    if (!_didSaveSuccessfully && _sessionUploadedUrls.isNotEmpty) {
+      for (final tempUrl in _sessionUploadedUrls) {
+        if (tempUrl != _initialImageUrl) {
+          unawaited(_customerActions.deleteUnusedCustomerImage(tempUrl));
+        }
+      }
+      _sessionUploadedUrls.clear();
+    }
     super.dispose();
+  }
+
+  bool _isValidImageUrl(String url) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return false;
+    final uri = Uri.tryParse(trimmed);
+    return uri != null && (uri.scheme == 'http' || uri.scheme == 'https');
+  }
+
+  Future<void> _pickAndUploadImage(ImageSource source) async {
+    if (_isUploadingImage) return;
+    try {
+      final XFile? picked = await _imagePicker.pickImage(
+        source: source,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 85,
+      );
+      if (picked == null || !mounted) return;
+
+      final bytes = await picked.readAsBytes();
+      if (!mounted) return;
+
+      if (bytes.isEmpty) {
+        AppSnackbar.error(context, 'فایلی وێنەکە بەتاڵە.');
+        return;
+      }
+
+      const maxBytes = 5 * 1024 * 1024;
+      if (bytes.length > maxBytes) {
+        AppSnackbar.error(context, 'قەبارەی وێنە نابێت لە 5 مێگابایت زیاتر بێت.');
+        return;
+      }
+
+      final allowedExtensions = {'jpg', 'jpeg', 'png', 'webp', 'gif'};
+      final rawName = picked.name.trim();
+      final ext =
+          rawName.contains('.') ? rawName.split('.').last.toLowerCase() : '';
+      if (ext.isNotEmpty && !allowedExtensions.contains(ext)) {
+        AppSnackbar.error(
+          context,
+          'تەنها فۆرماتەکانی JPG, PNG, WEBP, GIF قبووڵ دەکرێن.',
+        );
+        return;
+      }
+
+      setState(() {
+        _localImagePreviewBytes = bytes;
+        _isUploadingImage = true;
+      });
+
+      final currentUrl = _imageUrlController.text.trim();
+      final replaceableTempUrl =
+          currentUrl.isNotEmpty && _sessionUploadedUrls.contains(currentUrl)
+              ? currentUrl
+              : null;
+
+      final uploadedUrl = await _customerActions.uploadCustomerImage(
+        bytes: bytes,
+        fileName: rawName.isNotEmpty ? rawName : 'customer.jpg',
+        previousUrl: replaceableTempUrl,
+      );
+
+      if (replaceableTempUrl != null && replaceableTempUrl != uploadedUrl) {
+        _sessionUploadedUrls.remove(replaceableTempUrl);
+      }
+      _sessionUploadedUrls.add(uploadedUrl);
+
+      if (!mounted) {
+        if (!_didSaveSuccessfully && uploadedUrl != _initialImageUrl) {
+          unawaited(_customerActions.deleteUnusedCustomerImage(uploadedUrl));
+        }
+        return;
+      }
+      setState(() {
+        _imageUrlController.text = uploadedUrl;
+        _localImagePreviewBytes = null;
+        _isUploadingImage = false;
+      });
+      AppSnackbar.success(context, 'وێنەکە بە سەرکەوتوویی ئەپڵۆد کرا');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _localImagePreviewBytes = null;
+        _isUploadingImage = false;
+      });
+      final message = e.toString().replaceFirst('Exception: ', '');
+      AppSnackbar.error(context, message);
+    }
+  }
+
+  Widget _buildImageUploadSection(ThemeData theme, bool isMobile) {
+    final hasValidUrl = _isValidImageUrl(_imageUrlController.text);
+    final hasPreview = _localImagePreviewBytes != null || hasValidUrl;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: theme.colorScheme.outlineVariant,
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Stack(
+            children: [
+              InkWell(
+                onTap: _isUploadingImage
+                    ? null
+                    : () => _pickAndUploadImage(ImageSource.gallery),
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  width: isMobile ? 84 : 96,
+                  height: isMobile ? 84 : 96,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerHighest
+                        .withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: theme.colorScheme.outline.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: _localImagePreviewBytes != null
+                      ? Image.memory(
+                          _localImagePreviewBytes!,
+                          fit: BoxFit.cover,
+                        )
+                      : hasValidUrl
+                          ? CachedNetworkImage(
+                              imageUrl: _imageUrlController.text.trim(),
+                              fit: BoxFit.cover,
+                              errorWidget: (context, url, error) => const Icon(
+                                Icons.image_not_supported_outlined,
+                                color: Colors.grey,
+                                size: 30,
+                              ),
+                            )
+                          : Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  Icons.add_photo_alternate_outlined,
+                                  color: theme.colorScheme.primary,
+                                  size: 28,
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'وێنە',
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                ),
+              ),
+              if (_isUploadingImage)
+                Positioned.fill(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: const Center(
+                      child: SizedBox(
+                        width: 26,
+                        height: 26,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (hasPreview && !_isUploadingImage)
+                Positioned(
+                  top: 4,
+                  left: 4,
+                  child: Material(
+                    color: Colors.black.withValues(alpha: 0.6),
+                    shape: const CircleBorder(),
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () {
+                        final removedUrl = _imageUrlController.text.trim();
+                        setState(() {
+                          _imageUrlController.clear();
+                          _localImagePreviewBytes = null;
+                        });
+                        if (removedUrl.isNotEmpty &&
+                            _sessionUploadedUrls.remove(removedUrl) &&
+                            removedUrl != _initialImageUrl) {
+                          unawaited(
+                            _customerActions.deleteUnusedCustomerImage(
+                              removedUrl,
+                            ),
+                          );
+                        }
+                      },
+                      child: const Padding(
+                        padding: EdgeInsets.all(4),
+                        child: Icon(
+                          Icons.close,
+                          size: 14,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    FilledButton.tonalIcon(
+                      onPressed: _isUploadingImage
+                          ? null
+                          : () => _pickAndUploadImage(ImageSource.gallery),
+                      icon: _isUploadingImage
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.upload_rounded, size: 18),
+                      label: Text(
+                        _isUploadingImage
+                            ? 'ئەپڵۆد دەکرێت...'
+                            : 'ئەپڵۆدکردنی وێنە',
+                        style: const TextStyle(fontFamily: 'KJino'),
+                      ),
+                    ),
+                    if (!kIsWeb)
+                      OutlinedButton.icon(
+                        onPressed: _isUploadingImage
+                            ? null
+                            : () => _pickAndUploadImage(ImageSource.camera),
+                        icon: const Icon(Icons.camera_alt_outlined, size: 17),
+                        label: const Text(
+                          'کامێرا',
+                          style: TextStyle(fontFamily: 'KJino'),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                AppTextField(
+                  controller: _imageUrlController,
+                  labelText: 'بەستەری وێنەی کڕیار (ئارەزوومەندانە)',
+                  hintText: 'https://ik.imagekit.io/gardi/...',
+                  prefixIcon: Icons.image_outlined,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   String _formatCurrency(num amount) {
@@ -117,6 +410,7 @@ class _CustomerFormDialogState extends ConsumerState<CustomerFormDialog> {
   }
 
   Future<void> _submit() async {
+    if (_isUploadingImage) return;
     if (!_formKey.currentState!.validate()) {
       return;
     }
@@ -206,6 +500,18 @@ class _CustomerFormDialogState extends ConsumerState<CustomerFormDialog> {
               ? (_canLogin ? _allowedCategoryIds : const [])
               : null,
         );
+      }
+
+      _didSaveSuccessfully = true;
+      final finalImageUrl = _imageUrlController.text.trim();
+      _sessionUploadedUrls.remove(finalImageUrl);
+      if (_sessionUploadedUrls.isNotEmpty) {
+        for (final tempUrl in _sessionUploadedUrls) {
+          if (tempUrl != _initialImageUrl) {
+            unawaited(_customerActions.deleteUnusedCustomerImage(tempUrl));
+          }
+        }
+        _sessionUploadedUrls.clear();
       }
 
       if (mounted) {
@@ -546,7 +852,7 @@ class _CustomerFormDialogState extends ConsumerState<CustomerFormDialog> {
             child: AppButton(
               text: 'پاشەکەوت',
               isLoading: _isLoading,
-              onPressed: _submit,
+              onPressed: _isUploadingImage ? null : _submit,
             ),
           ),
         ],
@@ -737,11 +1043,9 @@ class _CustomerFormDialogState extends ConsumerState<CustomerFormDialog> {
           if (!hideFields) ...[
             if (currentUser?.isAdmin ?? false) ...[
               const SizedBox(height: AppSpacing.md),
-              AppTextField(
-                controller: _imageUrlController,
-                labelText: 'بەستەری وێنەی کڕیار (ئارەزوومەندانە)',
-                hintText: 'https://example.com/image.jpg',
-                prefixIcon: Icons.image_outlined,
+              _buildImageUploadSection(
+                Theme.of(context),
+                MediaQuery.of(context).size.width < 600,
               ),
             ],
             const SizedBox(height: AppSpacing.md),
@@ -1096,7 +1400,7 @@ class _CustomerFormDialogState extends ConsumerState<CustomerFormDialog> {
               child: AppButton(
                 text: 'پاشەکەوتکردنی گۆڕانکارییەکان',
                 isLoading: _isLoading,
-                onPressed: _submit,
+                onPressed: _isUploadingImage ? null : _submit,
               ),
             ),
           ],
