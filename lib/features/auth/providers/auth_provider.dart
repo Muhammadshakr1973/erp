@@ -4,8 +4,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/api_client.dart';
 import '../../../core/router/navigation_tabs_provider.dart';
 import '../../../core/sync/pusher_service.dart';
+import '../../../core/utils/push_notification_service.dart';
 import '../models/user_model.dart';
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -50,6 +52,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
     final userStr = prefs.getString('current_user');
     if (userStr != null) {
       state = state.copyWith(user: UserModel.fromJson(jsonDecode(userStr)));
+      unawaited(
+        PushNotificationService.instance.syncTokenWithBackend(
+          ref.read(apiClientProvider),
+        ),
+      );
     }
   }
 
@@ -86,6 +93,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         resetAllNavigationTabsWithRef(ref);
 
         state = state.copyWith(isLoading: false, user: user);
+        unawaited(PushNotificationService.instance.syncTokenWithBackend(api));
         return true;
       } else {
         final errorMsg = api.extractErrorMessage(response.data, defaultMsg: 'ژمارەی مۆبایل یان وشەی نهێنی هەڵەیە');
@@ -132,6 +140,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         resetAllNavigationTabsWithRef(ref);
 
         state = state.copyWith(isLoading: false, user: user);
+        unawaited(PushNotificationService.instance.syncTokenWithBackend(api));
         return true;
       } else {
         final errorMsg = api.extractErrorMessage(response.data, defaultMsg: 'هیچ بەکارهێنەرێک بەم بارکۆدە نەدۆزرایەوە');
@@ -153,6 +162,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
     try {
       final api = ref.read(apiClientProvider);
+      await PushNotificationService.instance.unregisterToken(api);
       await api.client.post('/auth/logout');
     } catch (_) {}
 

@@ -13,6 +13,7 @@ import 'core/theme/app_theme.dart';
 import 'core/theme/theme_provider.dart';
 import 'core/router/app_router.dart';
 import 'core/components/global_numeric_keyboard.dart';
+import 'core/utils/push_notification_service.dart';
 import 'features/orders/providers/orders_provider.dart';
 import 'features/shared/providers/notification_provider.dart';
 
@@ -62,6 +63,7 @@ void main() async {
 
   await Hive.initFlutter();
   await Hive.openBox('settings');
+  await PushNotificationService.instance.initialize();
   unawaited(ApiConstants.fetchAndSyncAppConfig());
 
   runApp(const ProviderScope(child: PosApp()));

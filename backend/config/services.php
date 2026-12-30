@@ -42,4 +42,10 @@ return [
         'folder' => env('IMAGEKIT_PRODUCTS_FOLDER', '/products'),
     ],
 
+    'fcm' => [
+        'project_id' => env('FCM_PROJECT_ID'),
+        'credentials_path' => env('FCM_CREDENTIALS_PATH'),
+        'credentials_json' => env('FCM_SERVICE_ACCOUNT_JSON'),
+    ],
+
 ];
