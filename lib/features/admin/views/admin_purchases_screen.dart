@@ -3509,19 +3509,8 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
 
         return LayoutBuilder(
           builder: (context, constraints) {
-            final availableHeight = constraints.maxHeight;
             final isWideLowStock = constraints.maxWidth >= 460;
-            const double targetFiveItemsHeight = 304.0;
-            final double reservedOtherHeight =
-                _purchaseCart.isEmpty ? 416.0 : 452.0;
-            final double maxSafeLowStockList = max(
-              72.0,
-              availableHeight - reservedOtherHeight,
-            );
-            final double lowStockMaxHeight = min(
-              maxSafeLowStockList,
-              targetFiveItemsHeight,
-            );
+            const double lowStockMaxHeight = 304.0 * 1.5;
             final allVisibleChecked = filteredLowStock.isNotEmpty &&
                 filteredLowStock
                     .every((p) => _checkedProductIds.contains(p.id));
@@ -3529,8 +3518,10 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
             return Scaffold(
               backgroundColor: Colors.transparent,
               resizeToAvoidBottomInset: false,
-              body: Column(
-                children: [
+              body: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                 // Section 1: Note/Notice of Low Stock / Needed Products (کەمی ستۆک / پێویست بۆ کڕین)
                 if (lowStockProducts.isNotEmpty)
                   Container(
@@ -4327,41 +4318,46 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                   ],
                 ),
               ),
-            Expanded(
-              child: _purchaseCart.isEmpty
-                  ? Center(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.remove_shopping_cart_outlined,
-                              size: 64,
-                              color: Colors.grey.shade400,
-                            ),
-                            const SizedBox(height: AppSpacing.md),
-                            Text(
-                              'سەبەتەی کڕین بەتاڵە',
-                              style: AppTextStyles.h3.copyWith(
-                                color: Colors.grey.shade600,
-                              ),
-                            ),
-                            const SizedBox(height: AppSpacing.xs),
-                            Text(
-                              'کاڵاکان لە بەشی گەڕان یان لە بەشی کەمی ستۆکی سەرەوە زیاد بکە',
-                              style: AppTextStyles.caption,
-                              textAlign: TextAlign.center,
-                            ),
-                          ],
+            if (_purchaseCart.isEmpty)
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: AppSpacing.lg,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.remove_shopping_cart_outlined,
+                        size: 64,
+                        color: Colors.grey.shade400,
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      Text(
+                        'سەبەتەی کڕین بەتاڵە',
+                        style: AppTextStyles.h3.copyWith(
+                          color: Colors.grey.shade600,
                         ),
                       ),
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.all(AppSpacing.sm),
-                      itemCount: _purchaseCart.length,
-                      separatorBuilder: (context, index) => const SizedBox(height: AppSpacing.xs),
-                      itemBuilder: (context, index) {
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        'کاڵاکان لە بەشی گەڕان یان لە بەشی کەمی ستۆکی سەرەوە زیاد بکە',
+                        style: AppTextStyles.caption,
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else
+              ListView.separated(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(AppSpacing.sm),
+                itemCount: _purchaseCart.length,
+                separatorBuilder: (context, index) => const SizedBox(height: AppSpacing.xs),
+                itemBuilder: (context, index) {
                         final item = _purchaseCart[index];
 
                         return InkWell(
@@ -4533,12 +4529,12 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                             ),
                           ),
                         );
-                      },
-                    ),
-            ),
+                  },
+                ),
           ],
         ),
-        bottomNavigationBar: Container(
+      ),
+      bottomNavigationBar: Container(
           padding: const EdgeInsets.all(AppSpacing.sm),
           decoration: BoxDecoration(
             color: theme.colorScheme.surface,
