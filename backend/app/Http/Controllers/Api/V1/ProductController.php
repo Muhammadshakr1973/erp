@@ -122,6 +122,7 @@ class ProductController extends Controller
     {
         $request->validate([
             'image' => 'required|file|image|mimes:jpg,jpeg,png,webp,gif|max:5120',
+            'previous_url' => 'nullable|string|max:500',
         ], [
             'image.required' => 'تکایە وێنەیەک هەڵبژێرە.',
             'image.file' => 'فایلی نێردراو نادروستە.',
@@ -132,6 +133,11 @@ class ProductController extends Controller
 
         try {
             $result = $imageKitService->uploadProductImage($request->file('image'));
+
+            $previousUrl = trim((string) $request->input('previous_url', ''));
+            if ($previousUrl !== '' && $previousUrl !== ($result['url'] ?? '')) {
+                $this->deleteUnusedImage($previousUrl, $imageKitService);
+            }
 
             return response()->json([
                 'message' => 'وێنەکە بە سەرکەوتوویی ئەپڵۆد کرا.',
@@ -144,6 +150,21 @@ class ProductController extends Controller
                 'message' => $e->getMessage(),
             ], $status);
         }
+    }
+
+    public function deleteImage(Request $request, ImageKitService $imageKitService): JsonResponse
+    {
+        $validated = $request->validate([
+            'url' => 'required|string|max:500',
+        ]);
+
+        $url = trim($validated['url']);
+        $deleted = $this->deleteUnusedImage($url, $imageKitService);
+
+        return response()->json([
+            'message' => $deleted ? 'وێنەکە سڕدرایەوە.' : 'وێنەکە لە بەکارهێناندا یان بەردەست نییە.',
+            'deleted' => $deleted,
+        ]);
     }
 
     public function store(Request $request): JsonResponse
@@ -305,8 +326,9 @@ class ProductController extends Controller
         ], 201);
     }
 
-    public function update(Request $request, Product $product): JsonResponse
+    public function update(Request $request, Product $product, ImageKitService $imageKitService): JsonResponse
     {
+        $oldImagePath = $product->image_path;
         $wantsParent = $request->has('is_parent') ? $request->boolean('is_parent') : (bool) $product->is_parent;
 
         if (!$product->is_parent && $wantsParent) {
@@ -483,6 +505,10 @@ class ProductController extends Controller
                 event(new \App\Events\ProductStockUpdated($detached, 'update'));
             }
 
+            if ($oldImagePath && $oldImagePath !== $product->image_path) {
+                $this->deleteUnusedImage($oldImagePath, $imageKitService);
+            }
+
             return response()->json([
                 'message' => 'کاڵاکە بە سەرکەوتوویی نوێکرایەوە',
                 'data' => $product,
@@ -560,6 +586,10 @@ class ProductController extends Controller
             }
         }
 
+        if ($oldImagePath && $oldImagePath !== $product->image_path) {
+            $this->deleteUnusedImage($oldImagePath, $imageKitService);
+        }
+
         $product->load(['category', 'supplier', 'stocks']);
         event(new \App\Events\ProductStockUpdated($product, 'update'));
 
@@ -592,9 +622,10 @@ class ProductController extends Controller
         ]);
     }
 
-    public function destroy(Product $product): JsonResponse
+    public function destroy(Product $product, ImageKitService $imageKitService): JsonResponse
     {
         $productId = $product->id;
+        $oldImagePath = $product->image_path;
         $detachedVariants = [];
 
         DB::transaction(function () use ($product, &$detachedVariants) {
@@ -612,6 +643,10 @@ class ProductController extends Controller
             $product->delete();
         });
 
+        if ($oldImagePath) {
+            $this->deleteUnusedImage($oldImagePath, $imageKitService);
+        }
+
         foreach ($detachedVariants as $detached) {
             event(new \App\Events\ProductStockUpdated($detached, 'update'));
         }
@@ -621,6 +656,27 @@ class ProductController extends Controller
             'message' => 'کاڵاکە سڕدرایەوە',
             'detached_variants' => $detachedVariants,
         ]);
+    }
+
+    private function deleteUnusedImage(?string $url, ImageKitService $imageKitService): bool
+    {
+        $trimmed = trim((string) $url);
+        if ($trimmed === '' || !$imageKitService->isManagedUrl($trimmed)) {
+            return false;
+        }
+
+        $baseUrl = strtok($trimmed, '?') ?: $trimmed;
+        $escapedBase = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $baseUrl);
+        $stillUsed = Product::where('image_path', $trimmed)
+            ->orWhere('image_path', $baseUrl)
+            ->orWhereRaw("image_path LIKE ? ESCAPE '\\\\'", [$escapedBase . '?%'])
+            ->exists();
+
+        if ($stillUsed) {
+            return false;
+        }
+
+        return $imageKitService->deleteByUrl($trimmed);
     }
 
     private function validateVariantList(array $variants, ?int $parentId): void

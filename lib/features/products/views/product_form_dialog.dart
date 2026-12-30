@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'dart:ui';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -50,6 +51,10 @@ class _ProductFormDialogState extends ConsumerState<ProductFormDialog> {
   final _formKey = GlobalKey<FormState>();
   final _categoryFieldKey = GlobalKey<FormFieldState<int>>();
   final ImagePicker _imagePicker = ImagePicker();
+  late final ProductActions _productActions;
+  String? _initialImagePath;
+  final Set<String> _sessionUploadedUrls = {};
+  bool _didSaveSuccessfully = false;
   bool _isLoading = false;
   bool _isUploadingImage = false;
   Uint8List? _localImagePreviewBytes;
@@ -90,7 +95,9 @@ class _ProductFormDialogState extends ConsumerState<ProductFormDialog> {
   @override
   void initState() {
     super.initState();
+    _productActions = ref.read(productActionsProvider);
     final p = widget.product;
+    _initialImagePath = p?.imagePath?.trim();
     double currentStock = 0;
     int currentMinStock = 0;
     if (p != null) {
@@ -215,14 +222,29 @@ class _ProductFormDialogState extends ConsumerState<ProductFormDialog> {
         _isUploadingImage = true;
       });
 
-      final uploadedUrl = await ref
-          .read(productActionsProvider)
-          .uploadProductImage(
-            bytes: bytes,
-            fileName: rawName.isNotEmpty ? rawName : 'product.jpg',
-          );
+      final currentUrl = _imageUrlController.text.trim();
+      final replaceableTempUrl =
+          currentUrl.isNotEmpty && _sessionUploadedUrls.contains(currentUrl)
+              ? currentUrl
+              : null;
 
-      if (!mounted) return;
+      final uploadedUrl = await _productActions.uploadProductImage(
+        bytes: bytes,
+        fileName: rawName.isNotEmpty ? rawName : 'product.jpg',
+        previousUrl: replaceableTempUrl,
+      );
+
+      if (replaceableTempUrl != null && replaceableTempUrl != uploadedUrl) {
+        _sessionUploadedUrls.remove(replaceableTempUrl);
+      }
+      _sessionUploadedUrls.add(uploadedUrl);
+
+      if (!mounted) {
+        if (!_didSaveSuccessfully && uploadedUrl != _initialImagePath) {
+          unawaited(_productActions.deleteUnusedProductImage(uploadedUrl));
+        }
+        return;
+      }
       setState(() {
         _imageUrlController.text = uploadedUrl;
         _localImagePreviewBytes = null;
@@ -339,10 +361,18 @@ class _ProductFormDialogState extends ConsumerState<ProductFormDialog> {
                     child: InkWell(
                       customBorder: const CircleBorder(),
                       onTap: () {
+                        final removedUrl = _imageUrlController.text.trim();
                         setState(() {
                           _imageUrlController.clear();
                           _localImagePreviewBytes = null;
                         });
+                        if (removedUrl.isNotEmpty &&
+                            _sessionUploadedUrls.remove(removedUrl) &&
+                            removedUrl != _initialImagePath) {
+                          unawaited(
+                            _productActions.deleteUnusedProductImage(removedUrl),
+                          );
+                        }
                       },
                       child: const Padding(
                         padding: EdgeInsets.all(4),
@@ -891,6 +921,14 @@ class _ProductFormDialogState extends ConsumerState<ProductFormDialog> {
     _stockController.dispose();
     _minStockController.dispose();
     _imageUrlController.dispose();
+    if (!_didSaveSuccessfully && _sessionUploadedUrls.isNotEmpty) {
+      for (final tempUrl in _sessionUploadedUrls) {
+        if (tempUrl != _initialImagePath) {
+          unawaited(_productActions.deleteUnusedProductImage(tempUrl));
+        }
+      }
+      _sessionUploadedUrls.clear();
+    }
     super.dispose();
   }
 
@@ -1145,9 +1183,20 @@ class _ProductFormDialogState extends ConsumerState<ProductFormDialog> {
     }
 
     try {
+      final finalImageUrl = _imageUrlController.text.trim();
       if (widget.product == null) {
         final newProduct =
             await ref.read(productActionsProvider).addProduct(data);
+        _didSaveSuccessfully = true;
+        _sessionUploadedUrls.remove(finalImageUrl);
+        if (_sessionUploadedUrls.isNotEmpty) {
+          for (final tempUrl in _sessionUploadedUrls) {
+            if (tempUrl != _initialImagePath) {
+              unawaited(_productActions.deleteUnusedProductImage(tempUrl));
+            }
+          }
+          _sessionUploadedUrls.clear();
+        }
         if (mounted) {
           Navigator.pop(context, newProduct);
         }
@@ -1155,6 +1204,16 @@ class _ProductFormDialogState extends ConsumerState<ProductFormDialog> {
         final updatedProduct = await ref
             .read(productActionsProvider)
             .updateProduct(widget.product!.id, data);
+        _didSaveSuccessfully = true;
+        _sessionUploadedUrls.remove(finalImageUrl);
+        if (_sessionUploadedUrls.isNotEmpty) {
+          for (final tempUrl in _sessionUploadedUrls) {
+            if (tempUrl != _initialImagePath) {
+              unawaited(_productActions.deleteUnusedProductImage(tempUrl));
+            }
+          }
+          _sessionUploadedUrls.clear();
+        }
         if (mounted) {
           Navigator.pop(context, updatedProduct);
         }

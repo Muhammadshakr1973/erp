@@ -866,14 +866,19 @@ class ProductActions {
   Future<String> uploadProductImage({
     required Uint8List bytes,
     required String fileName,
+    String? previousUrl,
   }) async {
     try {
-      final formData = FormData.fromMap({
+      final fields = <String, dynamic>{
         'image': MultipartFile.fromBytes(
           bytes,
           filename: fileName.trim().isEmpty ? 'product.jpg' : fileName.trim(),
         ),
-      });
+      };
+      if (previousUrl != null && previousUrl.trim().isNotEmpty) {
+        fields['previous_url'] = previousUrl.trim();
+      }
+      final formData = FormData.fromMap(fields);
       final response = await api.client.post(
         '/products/upload-image',
         data: formData,
@@ -903,6 +908,19 @@ class ProductActions {
       );
     } on DioException catch (e) {
       throw Exception(api.parseError(e));
+    }
+  }
+
+  Future<void> deleteUnusedProductImage(String url) async {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return;
+    try {
+      await api.client.post(
+        '/products/delete-image',
+        data: {'url': trimmed},
+      );
+    } catch (_) {
+      // Best-effort cleanup of abandoned temp upload
     }
   }
 }

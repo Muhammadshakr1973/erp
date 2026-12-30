@@ -75,6 +75,7 @@ Route::prefix('v1')->group(function () {
         // Products & Categories (Admins manage, anyone reads)
         Route::get('/products', [ProductController::class, 'index']);
         Route::post('/products/upload-image', [ProductController::class, 'uploadImage'])->middleware('permission:products.manage');
+        Route::post('/products/delete-image', [ProductController::class, 'deleteImage'])->middleware('permission:products.manage');
         Route::get('/products/{product}', [ProductController::class, 'show']);
         Route::post('/products', [ProductController::class, 'store'])->middleware('permission:products.manage');
         Route::put('/products/{product}', [ProductController::class, 'update'])->middleware('permission:products.manage');

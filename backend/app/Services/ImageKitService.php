@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Log;
 class ImageKitService
 {
     private const UPLOAD_ENDPOINT = 'https://upload.imagekit.io/api/v1/files/upload';
+    private const FILES_API_ENDPOINT = 'https://api.imagekit.io/v1/files';
 
     private const ALLOWED_MIME_EXTENSIONS = [
         'image/jpeg' => 'jpg',
@@ -24,27 +25,10 @@ class ImageKitService
      */
     public function uploadProductImage(UploadedFile $file): array
     {
-        $configHasSection = is_array(config('services.imagekit'));
-        $configPrivateKey = (string) config('services.imagekit.private_key', '');
-        $envPrivateKey = $configPrivateKey === '' ? (string) env('IMAGEKIT_PRIVATE_KEY', '') : '';
-        $privateKey = trim($configPrivateKey !== '' ? $configPrivateKey : $envPrivateKey, " \t\n\r\0\x0B\"'");
-
+        $privateKey = $this->resolvePrivateKey();
         if ($privateKey === '') {
-            $envPath = base_path('.env');
-            $envExists = is_file($envPath);
-            $envHasKey = $envExists && str_contains((string) @file_get_contents($envPath), 'IMAGEKIT_PRIVATE_KEY=');
-            $configCached = app()->configurationIsCached();
-            $diagnostic = sprintf(
-                '[services_imagekit=%s | env_exists=%s | env_has_key=%s | config_cached=%s | folder=%s]',
-                $configHasSection ? 'yes' : 'no',
-                $envExists ? 'yes' : 'no',
-                $envHasKey ? 'yes' : 'no',
-                $configCached ? 'yes' : 'no',
-                basename(base_path())
-            );
-
             throw new \RuntimeException(
-                'کلیلی ImageKit لە سێرڤەر ڕێکنەخراوە. ' . $diagnostic,
+                'کلیلی ImageKit لە سێرڤەر ڕێکنەخراوە. تکایە IMAGEKIT_PRIVATE_KEY لە فایلی .env زیاد بکە.',
                 503
             );
         }
@@ -139,6 +123,160 @@ class ImageKitService
             'file_id' => is_array($payload) ? ($payload['fileId'] ?? null) : null,
             'file_path' => is_array($payload) ? ($payload['filePath'] ?? null) : null,
         ];
+    }
+
+    /**
+     * Check whether a URL belongs to this application's configured ImageKit endpoint.
+     */
+    public function isManagedUrl(?string $url): bool
+    {
+        return $this->extractFilePath($url) !== null;
+    }
+
+    /**
+     * Delete an ImageKit asset by its public URL. Never throws so product mutations stay resilient.
+     */
+    public function deleteByUrl(?string $url): bool
+    {
+        $privateKey = $this->resolvePrivateKey();
+        if ($privateKey === '') {
+            return false;
+        }
+
+        $filePath = $this->extractFilePath($url);
+        if ($filePath === null) {
+            return false;
+        }
+
+        $fileName = basename($filePath);
+        if ($fileName === '' || $fileName === '.' || $fileName === '..') {
+            return false;
+        }
+
+        $folder = dirname($filePath);
+        if ($folder === '.' || $folder === '\\' || $folder === '') {
+            $folder = '/';
+        }
+        if (!str_starts_with($folder, '/')) {
+            $folder = '/' . $folder;
+        }
+
+        try {
+            $searchResponse = Http::timeout(15)
+                ->withBasicAuth($privateKey, '')
+                ->get(self::FILES_API_ENDPOINT, [
+                    'path' => $folder,
+                    'name' => $fileName,
+                    'limit' => 10,
+                ]);
+
+            if (!$searchResponse->successful()) {
+                Log::warning('ImageKit file lookup failed before delete', [
+                    'status' => $searchResponse->status(),
+                    'file_path' => $filePath,
+                ]);
+                return false;
+            }
+
+            $items = $searchResponse->json();
+            if (!is_array($items) || empty($items)) {
+                return false;
+            }
+
+            $targetFileId = null;
+            foreach ($items as $item) {
+                if (!is_array($item)) {
+                    continue;
+                }
+                $itemPath = '/' . ltrim((string) ($item['filePath'] ?? ''), '/');
+                if ($itemPath === $filePath && !empty($item['fileId'])) {
+                    $targetFileId = (string) $item['fileId'];
+                    break;
+                }
+            }
+
+            if ($targetFileId === null) {
+                return false;
+            }
+
+            $deleteResponse = Http::timeout(15)
+                ->withBasicAuth($privateKey, '')
+                ->delete(self::FILES_API_ENDPOINT . '/' . urlencode($targetFileId));
+
+            if ($deleteResponse->successful() || $deleteResponse->status() === 404) {
+                return true;
+            }
+
+            Log::warning('ImageKit file delete failed', [
+                'status' => $deleteResponse->status(),
+                'file_id' => $targetFileId,
+            ]);
+            return false;
+        } catch (\Throwable $e) {
+            Log::warning('ImageKit delete exception', [
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
+                'file_path' => $filePath,
+            ]);
+            return false;
+        }
+    }
+
+    /**
+     * Extract the ImageKit filePath (e.g. /products/file.jpg) if the URL matches our endpoint.
+     */
+    private function extractFilePath(?string $url): ?string
+    {
+        $trimmed = trim((string) $url);
+        if (!$this->isSafeHttpUrl($trimmed)) {
+            return null;
+        }
+
+        $endpoint = rtrim(trim((string) config('services.imagekit.url_endpoint', 'https://ik.imagekit.io/gardi')), '/');
+        if (!$this->isSafeHttpUrl($endpoint)) {
+            return null;
+        }
+
+        $urlParts = parse_url($trimmed);
+        $endpointParts = parse_url($endpoint);
+        if (!is_array($urlParts) || !is_array($endpointParts)) {
+            return null;
+        }
+
+        $urlHost = strtolower((string) ($urlParts['host'] ?? ''));
+        $endpointHost = strtolower((string) ($endpointParts['host'] ?? ''));
+        if ($urlHost === '' || $urlHost !== $endpointHost) {
+            return null;
+        }
+
+        $urlPath = (string) ($urlParts['path'] ?? '');
+        $endpointPath = rtrim((string) ($endpointParts['path'] ?? ''), '/');
+        if ($urlPath === '' || str_contains($urlPath, '..')) {
+            return null;
+        }
+
+        if ($endpointPath !== '') {
+            if (!str_starts_with($urlPath, $endpointPath . '/')) {
+                return null;
+            }
+            $relativePath = substr($urlPath, strlen($endpointPath));
+        } else {
+            $relativePath = $urlPath;
+        }
+
+        $relativePath = '/' . ltrim(urldecode($relativePath), '/');
+        if ($relativePath === '/' || str_contains($relativePath, '..') || str_contains($relativePath, "\0")) {
+            return null;
+        }
+
+        return $relativePath;
+    }
+
+    private function resolvePrivateKey(): string
+    {
+        $configPrivateKey = (string) config('services.imagekit.private_key', '');
+        $raw = $configPrivateKey !== '' ? $configPrivateKey : (string) env('IMAGEKIT_PRIVATE_KEY', '');
+        return trim($raw, " \t\n\r\0\x0B\"'");
     }
 
     private function normalizeFolder(string $rawFolder): string
