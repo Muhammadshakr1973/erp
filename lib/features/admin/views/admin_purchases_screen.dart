@@ -4430,11 +4430,25 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                                           ),
                                           Padding(
                                             padding: const EdgeInsets.symmetric(horizontal: 6),
-                                            child: Text(
-                                              item.quantity % 1 == 0
-                                                  ? '${item.quantity.toInt()}'
-                                                  : '${item.quantity}',
-                                              style: AppTextStyles.bodyBold.copyWith(fontSize: 13),
+                                            child: Text.rich(
+                                              TextSpan(
+                                                text: item.quantity % 1 == 0
+                                                    ? '${item.quantity.toInt()}'
+                                                    : '${item.quantity}',
+                                                style: AppTextStyles.bodyBold.copyWith(fontSize: 13),
+                                                children: [
+                                                  TextSpan(
+                                                    text: ' ${item.baseUnitName}',
+                                                    style: AppTextStyles.caption.copyWith(
+                                                      fontSize: 11,
+                                                      fontWeight: FontWeight.w600,
+                                                      color: theme.colorScheme.onSurfaceVariant,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
                                             ),
                                           ),
                                           IconButton(
@@ -4452,7 +4466,7 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                                 ),
                                 const SizedBox(height: 4),
 
-                                // Second row: Unit Badge + Unit Cost + Line Total Cost
+                                // Second row: Unit Cost + Line Total Cost
                                 SizedBox(
                                   width: double.infinity,
                                   child: Wrap(
@@ -4461,54 +4475,9 @@ class _AdminPurchasesScreenState extends ConsumerState<AdminPurchasesScreen>
                                     spacing: 8,
                                     runSpacing: 4,
                                     children: [
-                                      Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          InkWell(
-                                            onTap: () => _showItemConfigDialog(item),
-                                            borderRadius: BorderRadius.circular(4),
-                                            child: Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                              decoration: BoxDecoration(
-                                                color: theme.colorScheme.secondaryContainer.withValues(alpha: 0.5),
-                                                borderRadius: BorderRadius.circular(4),
-                                                border: Border.all(
-                                                  color: theme.colorScheme.outlineVariant,
-                                                  width: 0.8,
-                                                ),
-                                              ),
-                                              child: Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  Icon(
-                                                    Icons.straighten,
-                                                    size: 13,
-                                                    color: theme.colorScheme.primary,
-                                                  ),
-                                                  const SizedBox(width: 4),
-                                                  Text(
-                                                    'یەکە: ${item.baseUnitName}',
-                                                    style: AppTextStyles.caption.copyWith(
-                                                      fontWeight: FontWeight.bold,
-                                                      fontSize: 11,
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 4),
-                                                  Icon(
-                                                    Icons.edit_outlined,
-                                                    size: 11,
-                                                    color: theme.colorScheme.onSurfaceVariant,
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 6),
-                                          Text(
-                                            'تێچوو: ${Formatters.currency(item.unitCost)}',
-                                            style: AppTextStyles.caption.copyWith(fontSize: 11),
-                                          ),
-                                        ],
+                                      Text(
+                                        'تێچوو: ${Formatters.currency(item.unitCost)}',
+                                        style: AppTextStyles.caption.copyWith(fontSize: 11),
                                       ),
                                       Row(
                                         mainAxisSize: MainAxisSize.min,
